@@ -332,17 +332,19 @@ echo "    ours stood aside: the target's Sonar ran with its defaults and its own
 #
 # Changed-file scoping.
 #
-# A throwaway git repository holding both violation files, both committed, and then one of them
-# modified. The two files carry disjoint id sets — SloppyAssertions.cs the FAA ones,
-# CustomRuleViolations.cs the TVRM ones — so "scoped correctly" and "suppressed everything" are
-# distinguishable, which is the failure this section exists to catch.
+# A throwaway git repository holding the three violation files, all committed, and then two of them
+# modified. The files carry disjoint id sets (SloppyAssertions.cs the FAA ones,
+# CustomRuleViolations.cs the TVRM ones, CognitiveComplexity.cs S3776), so "scoped correctly" and
+# "suppressed everything" are distinguishable, which is the failure this section exists to catch.
+# S3776 reaches the scoping script by a different route than the generated ids, so it is checked
+# on its own.
 #
 echo "==> Changed-file scoping"
 
 scoped="$workdir/scoped"
 mkdir -p "$scoped"
 cp "$dotnet_root/tests/Consumer/SloppyAssertions.cs" \
-   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$scoped/"
+   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$complexity_cs" "$scoped/"
 
 cat > "$workdir/personal-scoped.props" <<EOF
 <Project>
@@ -382,21 +384,24 @@ build_scoped() {
 }
 
 clean_tree="$(build_scoped)"
-if grep -qE ': warning (FAA|TVRM)[0-9]{4}' <<<"$clean_tree"; then
-  grep -E ': warning (FAA|TVRM)[0-9]{4}' <<<"$clean_tree" | head -5 >&2
+if grep -qE ': warning (FAA[0-9]{4}|TVRM[0-9]{4}|S3776)' <<<"$clean_tree"; then
+  grep -E ': warning (FAA[0-9]{4}|TVRM[0-9]{4}|S3776)' <<<"$clean_tree" | head -5 >&2
   fail "nothing is modified, so every injected id should be suppressed"
 fi
 grep -q 'Build succeeded' <<<"$clean_tree" || fail "scoped build of a clean tree did not succeed"
 echo "    clean tree: no injected diagnostics"
 
 printf '\n// touched\n' >> "$scoped/CustomRuleViolations.cs"
+printf '\n// touched\n' >> "$scoped/CognitiveComplexity.cs"
 one_changed="$(build_scoped)"
 grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
+grep -qE "CognitiveComplexity\.cs\($over_limit_line,[0-9]+\): warning S3776" <<<"$one_changed" \
+  || fail "the modified file's S3776 was suppressed"
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi
-echo "    one file modified: its ids report, the other file's do not"
+echo "    two files modified: their ids (S3776 included) report, the other file's do not"
 
 # The escape hatch, on the same tree: the whole standing backlog is still one flag away.
 both="$(build_scoped -p:TvrmsmithAnalyzersScopeToChanged=false)"
