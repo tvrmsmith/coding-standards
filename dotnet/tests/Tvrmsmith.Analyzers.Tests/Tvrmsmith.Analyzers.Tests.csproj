@@ -41,10 +41,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ExcludeAssets="analyzers" so AwesomeAssertions.Analyzers, which the analyzer project
-         deliberately flows to its consumers, does not also analyse this project. -->
     <ProjectReference Include="../../src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj"
                       ExcludeAssets="analyzers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The ExcludeAssets above does not stop the analyzer project's package dependencies, which it
+         deliberately flows to its consumers, from analysing this project: both
+         AwesomeAssertions.Analyzers and SonarAnalyzer.CSharp reach csc here. Sonar's default rules
+         would fail this TreatWarningsAsErrors build, so the mute file the analyzer project uses
+         turns them off here too. -->
+    <EditorConfigFiles Include="../../src/Tvrmsmith.Analyzers/config/Tvrmsmith.Sonar.globalconfig" />
   </ItemGroup>
 
 </Project>
