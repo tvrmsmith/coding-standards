@@ -208,9 +208,9 @@ dotnet build "$hub/dotnet/src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj" \
   -c Release --nologo -v quiet >/dev/null || die 'the analyzer project failed to build'
 
 local_props=$artifacts/Tvrmsmith.Analyzers.Local.props
-for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll \
-         Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Analyzers.Local.props \
-         tvrmsmith-scope-changed.sh; do
+for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll SonarAnalyzer.CSharp.dll \
+         Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Sonar.globalconfig \
+         Tvrmsmith.Analyzers.Local.props tvrmsmith-scope-changed.sh; do
   [ -f "$artifacts/$f" ] || die "the build did not stage $f into $artifacts"
 done
 [ -x "$artifacts/tvrmsmith-scope-changed.sh" ] \
@@ -451,6 +451,10 @@ if [ "$lang" = dotnet ]; then
     *) warn 'AwesomeAssertions.Analyzers.dll is missing from the Analyzer item group' ;;
   esac
   case "$evaluated" in
+    *SonarAnalyzer.CSharp.dll*) info 'ok   SonarAnalyzer.CSharp.dll too' ;;
+    *) warn 'SonarAnalyzer.CSharp.dll is missing from the Analyzer item group' ;;
+  esac
+  case "$evaluated" in
     *TVRM0001*CS9057*) info 'ok   WarningsNotAsErrors carries the exemption list' ;;
     *) die 'WarningsNotAsErrors does not carry the injected ids — they would be build errors here' ;;
   esac
@@ -469,14 +473,14 @@ if [ "$lang" = dotnet ]; then
   built=$(CustomAfterMicrosoftCommonProps="$analyzer_props" \
     dotnet build "$probe" --no-incremental -p:BuildProjectReferences=false \
       -p:TvrmsmithAnalyzersScopeToChanged=false -v:m --nologo 2>&1)
-  if grep -qE ': error (FAA|TVRM|AD0001|CS8032|CS8034|CS9057)' <<<"$built"; then
+  if grep -qE ': error (FAA|TVRM|S3776|AD0001|CS8032|CS8034|CS9057)' <<<"$built"; then
     grep -E ': error ' <<<"$built" | head -5 | sed 's/^/      /' >&2
     die 'an injected diagnostic arrived as an error — the exemption list did not apply'
   fi
   if grep -qE ': error (CS8032|CS8034|AD0001)' <<<"$built"; then
     die 'the analyzer assembly could not be loaded'
   fi
-  found=$(grep -cE ': warning (TVRM|FAA)[0-9]+' <<<"$built" | tr -d ' ')
+  found=$(grep -cE ': warning (TVRM[0-9]+|FAA[0-9]+|S3776)' <<<"$built" | tr -d ' ')
   info "ok   build finished with $found injected warning line(s) and no injected error"
 
   step 'Done. Nothing was staged, and no tracked file was touched.'
