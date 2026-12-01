@@ -110,6 +110,22 @@ tvrmsmith_comment_block_max_lines = 10
 # the rest, which the pre-commit lint still blocks on when the comment touches a changed line.
 dotnet_diagnostic.TVRM0008.severity = warning
 
+##
+## SonarAnalyzer.CSharp: cognitive complexity, the one Sonar rule
+##
+## S3776 ships disabled; the line below is what enables it. Its threshold is 15, Sonar's default
+## for the version pinned in Directory.Build.props, which is the same bar as the TypeScript
+## preset's sonarjs/cognitive-complexity. Warning like the rest, which the pre-commit lint blocks
+## on when the method touches a changed line (ADR 0010).
+##
+## This is a deliberate exception to complexity being the metric gate's job; dotnet/README.md
+## says why. Loading Sonar turns on hundreds of its other rules, so Tvrmsmith.Sonar.globalconfig
+## mutes every Sonar id but this one.
+##
+
+# S3776 cognitive complexity: a method whose cognitive complexity is above 15.
+dotnet_diagnostic.S3776.severity = warning
+
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #
 # The 262 CA rules the .NET SDK ships *quiet*, minus 25 exclusions.
