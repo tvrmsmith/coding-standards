@@ -12,7 +12,7 @@
 # in a build, so "warning FAA0001" can only mean the .globalconfig was applied and not merely
 # that the DLL loaded. The TVRM ids default to warning in their own descriptors, so what they
 # prove is delivery — that the custom analyzers reach the compiler by both routes.
-# S3776 ships disabled, so it proves the curated config enabled it; the injected build also
+# S3776 ships disabled, so it proves the Sonar config enabled it; the injected build also
 # asserts its threshold of 15 and that no other Sonar rule reports.
 
 set -euo pipefail
@@ -276,9 +276,12 @@ echo "    build succeeded, no other Sonar rule reported"
 #
 # A target that already runs Sonar.
 #
-# It keeps its own copy and its own defaults: ours must stand aside, or every Sonar diagnostic
-# reports twice and the mute file silences rules the target already relies on. S1186 is one of
-# those defaults, and CognitiveComplexity.EmptyBody trips it.
+# It owns every Sonar rule, S3776 included: ours must stand aside, or every Sonar diagnostic
+# reports twice and our Sonar config silences rules the target already relies on. S1186 is one of
+# those defaults, and CognitiveComplexity.EmptyBody trips it. The target also sets S3776 to error
+# itself, under TreatWarningsAsErrors and in a committed git tree with scoping on, so each way
+# ours could weaken it shows: WarningsNotAsErrors would demote it to a warning, the scoping config
+# would silence it on an unchanged file, and a second level-0 S3776 key would cancel the target's.
 #
 echo "==> A target that already runs Sonar (bare-DLL injection)"
 
@@ -299,24 +302,32 @@ cat > "$ownsonar/OwnSonar.csproj" <<EOF
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SonarAnalyzer.CSharp" Version="$sonar_version" PrivateAssets="all" />
+    <GlobalAnalyzerConfigFiles Include="team.globalconfig" />
   </ItemGroup>
 </Project>
 EOF
 
-own_sonar="$(CustomAfterMicrosoftCommonProps="$workdir/personal-ownsonar.props" \
-  dotnet build "$ownsonar/OwnSonar.csproj" -c Debug --nologo --no-incremental "$scope_off" -v normal 2>&1 || true)"
-grep -q 'Build succeeded' <<<"$own_sonar" || fail "own-Sonar build did not succeed"
-grep -q 'warning S3776' <<<"$own_sonar" || fail "own-Sonar: S3776 should still report on the target's own copy"
-grep -q 'warning S1186' <<<"$own_sonar" || fail "own-Sonar: the target's default Sonar rules were muted"
-grep -qF "/analyzer:$artifacts/SonarAnalyzer.CSharp.dll" <<<"$own_sonar" \
-  && fail "own-Sonar: our SonarAnalyzer.CSharp.dll still reached the compiler alongside the target's"
+printf 'is_global = true\ndotnet_diagnostic.S3776.severity = error\n' > "$ownsonar/team.globalconfig"
+printf 'bin/\nobj/\n' > "$ownsonar/.gitignore"
+git -C "$ownsonar" init -q
+git -C "$ownsonar" add -A
+git -C "$ownsonar" -c user.name=verify -c user.email=verify@localhost -c commit.gpgsign=false \
+  commit -qm 'baseline'
+
+own_sonar="$(TVRMSMITH_SCOPE_TTL=0 CustomAfterMicrosoftCommonProps="$workdir/personal-ownsonar.props" \
+  dotnet build "$ownsonar/OwnSonar.csproj" -c Debug --nologo --no-incremental -v normal 2>&1 || true)"
 grep -qE '/analyzer:[^ ]*SonarAnalyzer\.CSharp\.dll' <<<"$own_sonar" \
   || fail "own-Sonar: no SonarAnalyzer.CSharp.dll reached the compiler at all"
-echo "    ours stood aside: the target's Sonar ran with its defaults, S3776 still raised"
+grep -qF "/analyzer:$artifacts/SonarAnalyzer.CSharp.dll" <<<"$own_sonar" \
+  && fail "own-Sonar: our SonarAnalyzer.CSharp.dll still reached the compiler alongside the target's"
+grep -qE "CognitiveComplexity\.cs\($over_limit_line,[0-9]+\): error S3776" <<<"$own_sonar" \
+  || fail "own-Sonar: the target's own S3776 error was demoted, silenced or cancelled"
+grep -q 'error S1186' <<<"$own_sonar" || fail "own-Sonar: the target's default Sonar rules were muted"
+echo "    ours stood aside: the target's Sonar ran with its defaults and its own S3776 severity"
 
 #
 # Changed-file scoping.

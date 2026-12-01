@@ -473,14 +473,14 @@ if [ "$lang" = dotnet ]; then
   built=$(CustomAfterMicrosoftCommonProps="$analyzer_props" \
     dotnet build "$probe" --no-incremental -p:BuildProjectReferences=false \
       -p:TvrmsmithAnalyzersScopeToChanged=false -v:m --nologo 2>&1)
-  if grep -qE ': error (FAA|TVRM|S3776|AD0001|CS8032|CS8034|CS9057)' <<<"$built"; then
+  if grep -qE ': error (FAA|TVRM|AD0001|CS8032|CS8034|CS9057)' <<<"$built"; then
     grep -E ': error ' <<<"$built" | head -5 | sed 's/^/      /' >&2
     die 'an injected diagnostic arrived as an error — the exemption list did not apply'
   fi
   if grep -qE ': error (CS8032|CS8034|AD0001)' <<<"$built"; then
     die 'the analyzer assembly could not be loaded'
   fi
-  found=$(grep -cE ': warning (TVRM[0-9]+|FAA[0-9]+|S3776)' <<<"$built" | tr -d ' ')
+  found=$(grep -cE ': warning (TVRM|FAA)[0-9]+' <<<"$built" | tr -d ' ')
   info "ok   build finished with $found injected warning line(s) and no injected error"
 
   step 'Done. Nothing was staged, and no tracked file was touched.'

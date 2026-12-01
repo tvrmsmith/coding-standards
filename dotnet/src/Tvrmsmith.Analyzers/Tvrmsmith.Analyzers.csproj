@@ -49,8 +49,8 @@
     <PackageReference Include="AwesomeAssertions.Analyzers" Version="$(AwesomeAssertionsAnalyzersVersion)"
                       PrivateAssets="none" GeneratePathProperty="true" />
 
-    <!-- For S3776 (cognitive complexity) alone; config/Tvrmsmith.Sonar.globalconfig mutes every
-         other Sonar rule. PrivateAssets="none" for the same reason as the reference above. The
+    <!-- For S3776 (cognitive complexity) alone; config/Tvrmsmith.Sonar.globalconfig enables it and
+         mutes every other Sonar rule. PrivateAssets="none" for the same reason as the reference above. The
          package ships its DLL under analyzers/, not analyzers/dotnet/cs/. -->
     <PackageReference Include="SonarAnalyzer.CSharp" Version="$(SonarAnalyzerCSharpVersion)"
                       PrivateAssets="none" GeneratePathProperty="true" />

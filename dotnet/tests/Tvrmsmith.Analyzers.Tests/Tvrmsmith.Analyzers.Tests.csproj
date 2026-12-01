@@ -49,7 +49,7 @@
     <!-- The ExcludeAssets above does not stop the analyzer project's package dependencies, which it
          deliberately flows to its consumers, from analysing this project: both
          AwesomeAssertions.Analyzers and SonarAnalyzer.CSharp reach csc here. Sonar's default rules
-         would fail this TreatWarningsAsErrors build, so the mute file the analyzer project uses
+         would fail this TreatWarningsAsErrors build, so the Sonar config the analyzer project uses
          turns them off here too. -->
     <EditorConfigFiles Include="../../src/Tvrmsmith.Analyzers/config/Tvrmsmith.Sonar.globalconfig" />
   </ItemGroup>

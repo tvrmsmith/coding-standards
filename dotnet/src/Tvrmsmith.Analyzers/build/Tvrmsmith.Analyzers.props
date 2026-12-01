@@ -5,7 +5,8 @@
 
     NuGet adds analyzers/dotnet/cs/*.dll on its own, and AwesomeAssertions.Analyzers and
     SonarAnalyzer.CSharp arrive as package dependencies, so all this file has to do is contribute
-    the curated severities and the mute file that leaves S3776 the only Sonar rule.
+    the curated severities and the Sonar config, which enables S3776 and mutes every other Sonar
+    rule.
   -->
 
   <ItemGroup Condition="'$(TvrmsmithAnalyzersEnabled)' != 'false' And '$(Language)' != 'VB'">
@@ -14,9 +15,10 @@
   </ItemGroup>
 
   <!--
-    A consumer that references SonarAnalyzer.CSharp itself keeps its own Sonar defaults: the mute
-    file would reduce what it already reports. NuGet unifies both references to one package, so
-    the direct reference is the only signal.
+    A consumer that references SonarAnalyzer.CSharp itself owns every Sonar rule, S3776 included:
+    the Sonar config would reduce what it already reports and override the S3776 severity it
+    chose. NuGet unifies both references to one package, so the direct reference is the only
+    signal.
   -->
   <Target Name="TvrmsmithYieldSonarToConsumer" BeforeTargets="CoreCompile"
           Condition="'$(TvrmsmithAnalyzersEnabled)' != 'false' And '$(Language)' != 'VB' And '@(PackageReference->WithMetadataValue('Identity','SonarAnalyzer.CSharp'))' != ''">

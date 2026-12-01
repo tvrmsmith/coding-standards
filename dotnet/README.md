@@ -35,7 +35,7 @@ src/Tvrmsmith.Analyzers/
   NoCommentsAnalyzer.cs                      # TVRM0008
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
-  config/Tvrmsmith.Sonar.globalconfig        # generated: every Sonar rule but S3776 off
+  config/Tvrmsmith.Sonar.globalconfig        # generated: S3776 on, every other Sonar rule off
   build/Tvrmsmith.Analyzers.props            # nupkg auto-import, for the published package
   local/Tvrmsmith.Analyzers.Local.props      # bare-DLL injection, for local adoption
   local/tvrmsmith-scope-changed.sh           # generates the changed-files-only severities
@@ -173,8 +173,9 @@ at a threshold of 15. Fifteen is Sonar's default for the version pinned in `Dire
 and the same default as `sonarjs/cognitive-complexity`; nothing here sets it, and
 `verify-severities.sh` asserts the boundary (a method scoring 15 is silent, 16 reports) so a Sonar
 bump that moves it fails there. It is raised to `warning`, which the pre-commit lint blocks on
-whenever the method holds a changed line (ADR 0010), and never `error`, for the injection reason
-above.
+whenever the method holds a changed line (ADR 0010), and never `error`, for the same reason as the
+`FAA` rules under Curated severities above: adoption is machine-local, and injection must never
+fail a target's own build.
 
 **Why it is an exception.** Everywhere else, complexity is the metric gate's job, and TypeScript and
 Go keep that stance (`go/README.md` lists the complexity linters it leaves off, and the ESLint
@@ -186,17 +187,19 @@ wherever the preset is installed, with no test run, no coverage report and no ex
 The mechanics:
 
 - **Only `S3776` is on.** Loading the Sonar DLL turns hundreds of its other rules on at warning,
-  each of which would block a commit. `config/Tvrmsmith.Sonar.globalconfig` sets every other Sonar
-  id to `none`, disabled ones included so a release that turns one on cannot slip past. It has to
+  each of which would block a commit. `config/Tvrmsmith.Sonar.globalconfig` raises `S3776` and sets
+  every other Sonar id to `none`, disabled ones included so a release that turns one on cannot slip past. It has to
   be per id: Sonar's categories contain spaces, which a `dotnet_analyzer_diagnostic.category-*` key
   cannot express. `generate-ca-severities.mjs` writes it from the pinned package, so a Sonar bump
   is a version edit plus a rerun.
-- **A target that already runs Sonar keeps its own.** In phase 1, if any other
-  `SonarAnalyzer.CSharp.dll` reaches the compiler, ours and the mute file step aside before
-  `CoreCompile`. In phase 2 NuGet unifies both references to one package, so a direct
-  `PackageReference` to `SonarAnalyzer.CSharp` drops the mute file. Either way the target's Sonar
-  defaults are untouched, and the curated config still raises `S3776` on its copy: the rule ships
-  disabled, so raising it reduces nothing the target reported. A consumer pinning an *older* Sonar
+- **A target that already runs Sonar owns every Sonar rule, `S3776` included.** In phase 1, if
+  any other `SonarAnalyzer.CSharp.dll` reaches the compiler, ours and the Sonar config step aside
+  before `CoreCompile`, and `S3776` joins neither `WarningsNotAsErrors` nor the changed-files
+  scoping. In phase 2 NuGet unifies both references to one package, so a direct
+  `PackageReference` to `SonarAnalyzer.CSharp` drops the Sonar config. Either way the target's
+  Sonar settings are untouched: an `S3776` it sets to `error` stays an error on every file, and a
+  target that leaves the rule at its shipped default (disabled) gets no `S3776` from us. Enable it
+  in the target's own config to have it there. A consumer pinning an *older* Sonar
   than ours gets NuGet's `NU1605` downgrade error in phase 2, the same exposure the
   AwesomeAssertions.Analyzers dependency has.
 - **Licence.** SonarAnalyzer.CSharp is under the SONAR Source-Available License v1.0. It is
@@ -245,8 +248,8 @@ references neither analyzer package, the way a consuming repo would — three ti
    load-bearing assertion: both ship as `Info`, so `warning FAA0001` can only mean the
    `.globalconfig` was applied, not merely that the DLL loaded. The `TVRM` ids are already
    warnings in their own descriptors, so what they prove is delivery. `S3776` ships disabled, so
-   it proves the curated config enabled it; this build also asserts the 15/16 boundary and that
-   no other Sonar rule reports, which is what proves the mute file applied.
+   it proves the Sonar config enabled it; this build also asserts the 15/16 boundary and that
+   no other Sonar rule reports, which is what proves the rest of that file applied.
 3. **packaged**, consuming the nupkg from a temp feed → the same warnings. Package layout
    fails quietly when it fails (a dependency carrying `exclude="Analyzers"` restores clean and
    emits nothing), so it gets consumed for real rather than inspected. Each run packs a unique
@@ -254,9 +257,11 @@ references neither analyzer package, the way a consuming repo would — three ti
    otherwise restore as whatever `0.1.0` was first seen. Here too no Sonar rule but `S3776`
    reports.
 
-A consumer that references `SonarAnalyzer.CSharp` itself is built next, through phase 1: its own
-`S1186` still reports (its defaults were not muted), `S3776` still reports, and only its own Sonar
-DLL reaches `csc`.
+A consumer that references `SonarAnalyzer.CSharp` itself is built next, through phase 1, with
+`TreatWarningsAsErrors`, its own `S3776` set to `error`, and changed-files scoping on in a committed
+git tree: its own `S1186` still reports (its defaults were not muted), its `S3776` stays an error
+(not demoted, scoped away or cancelled by a second config key), and only its own Sonar DLL reaches
+`csc`.
 
 It then builds a fourth consumer — a throwaway git repository holding both violation files — to
 cover changed-file scoping. The two files carry disjoint id sets, so "scoped correctly" and
@@ -339,8 +344,11 @@ Injection must never fail a build that succeeded without it, and a repo that set
 `Tvrmsmith.Analyzers.Local.props` also sets:
 
 ```
-WarningsNotAsErrors += <every TVRM id>;<every FAA id>;S3776;<every enabled CA id>;AD0001;CS8032;CS8034;CS9057
+WarningsNotAsErrors += <every TVRM id>;<every FAA id>;<every enabled CA id>;AD0001;CS8032;CS8034;CS9057
 ```
+
+plus `S3776` while our Sonar copy is loaded, added by `TvrmsmithYieldSonarToTarget` once the
+analyzers resolve; a target that runs its own Sonar keeps its own `S3776` severity.
 
 ### Three files, one list
 
@@ -354,8 +362,10 @@ drift:
 3. `local/tvrmsmith-scope-changed.sh` — the `ids=` list. An id missing here escapes changed-files
    scoping and reports the whole standing backlog on every build.
 
-`generate-ca-severities.mjs` writes all three from one exclusion table, with `S3776` among the ids
-it carries, and writes the Sonar mute file from the pinned package as a fourth output. `--check`
+`generate-ca-severities.mjs` writes all three from one exclusion table, and writes the Sonar
+config from the pinned package as a fourth output. `S3776` is in none of the three lists: its
+severity lives in the Sonar config, and `Local.props` adds it to the other two only while our
+Sonar copy is loaded, so that all of it steps aside together for a target that runs its own. `--check`
 exits non-zero when any of them is stale.
 
 `WarningsNotAsErrors` is an allowlist, not a switch — it becomes `csc /warnaserror-:<ids>`, so
