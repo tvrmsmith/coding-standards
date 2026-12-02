@@ -37,8 +37,9 @@
 # Setup per repo: install Trevor's GitHub App on the repo (permissions:
 # Contents, Pull requests and Issues read and write; Checks, Commit statuses
 # and Actions read; no webhook), and add three repository secrets:
-# CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), ISSUE_TO_PR_APP_ID (the
-# app's numeric App ID) and ISSUE_TO_PR_APP_PRIVATE_KEY (the app's .pem file).
+# CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), ISSUE_TO_PR_APP_CLIENT_ID
+# (the app's Client ID, which GitHub recommends over the numeric App ID for
+# signing) and ISSUE_TO_PR_APP_PRIVATE_KEY (the app's .pem file).
 
 name: Issue to PR
 
@@ -146,12 +147,12 @@ jobs:
 
       - name: Give gh and git a self-refreshing App token
         env:
-          APP_ID: ${{ secrets.ISSUE_TO_PR_APP_ID }}
+          APP_CLIENT_ID: ${{ secrets.ISSUE_TO_PR_APP_CLIENT_ID }}
           APP_PRIVATE_KEY: ${{ secrets.ISSUE_TO_PR_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "$APP_ID" ] || [ -z "$APP_PRIVATE_KEY" ]; then
-            echo "::error::Add the ISSUE_TO_PR_APP_ID and ISSUE_TO_PR_APP_PRIVATE_KEY repository secrets (see the header of this file)."
+          if [ -z "$APP_CLIENT_ID" ] || [ -z "$APP_PRIVATE_KEY" ]; then
+            echo "::error::Add the ISSUE_TO_PR_APP_CLIENT_ID and ISSUE_TO_PR_APP_PRIVATE_KEY repository secrets (see the header of this file)."
             exit 1
           fi
           bin="$RUNNER_TEMP/bin"
@@ -160,7 +161,7 @@ jobs:
           echo "REAL_GH=$real_gh" >>"$GITHUB_ENV"
           umask 077
           printf '%s\n' "$APP_PRIVATE_KEY" >"$RUNNER_TEMP/app.pem"
-          printf '%s' "$APP_ID" >"$RUNNER_TEMP/app.id"
+          printf '%s' "$APP_CLIENT_ID" >"$RUNNER_TEMP/app.client-id"
 
           # Prints a short-lived JWT for Trevor's own GitHub App, signed with
           # the app's private key. GitHub accepts it only for app-level calls.
@@ -170,7 +171,7 @@ jobs:
           b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
           now="$(date +%s)"
           header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
-          payload="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$(cat "$RUNNER_TEMP/app.id")" | b64url)"
+          payload="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$(cat "$RUNNER_TEMP/app.client-id")" | b64url)"
           sig="$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$RUNNER_TEMP/app.pem" -binary | b64url)"
           printf '%s.%s.%s' "$header" "$payload" "$sig"
           EOF
