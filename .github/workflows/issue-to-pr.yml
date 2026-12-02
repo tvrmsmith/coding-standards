@@ -17,20 +17,28 @@
 #     file that Archon reads with --input-file, and the run is told that the
 #     issue's comments, which anyone can write here, are not part of the
 #     request.
-#   - GitHub writes use a short-lived Claude GitHub App token scoped to this
-#     repo, minted from the job's OIDC token and refreshed before it expires.
-#     That token cannot push changes under .github/workflows.
+#   - GitHub writes use a short-lived installation token of Trevor's own
+#     GitHub App (tvrmsmith's app, not the Claude app), scoped to this repo
+#     and refreshed before it expires. Its app has no Workflows permission, so
+#     the token cannot push changes under .github/workflows. The Claude app's
+#     token exchange is not used: it refuses runs started by an account
+#     without write access, and the work account has read only.
 #   - Runs on GitHub-hosted runners (fresh VM per run), never the self-hosted
 #     CachyOS runner.
-#   - The only secret is CLAUDE_CODE_OAUTH_TOKEN, and only the Archon step sees
-#     it. Archon's output goes to a file, scrubbed of tokens and attached to the
-#     run, instead of the public log.
+#   - CLAUDE_CODE_OAUTH_TOKEN is seen only by the Archon step. The app's
+#     private key is written to the runner's temp folder so the token can be
+#     refreshed mid-run, so install the app only on the repos this workflow
+#     runs on. Archon's output goes to a file, scrubbed of tokens and attached
+#     to the run, instead of the public log.
 #
 # Manual retry or a run on an issue Trevor filed himself (tvrmsmith): Actions
 # tab > Issue to PR > Run workflow, with the issue number.
 #
-# Setup per repo: add the CLAUDE_CODE_OAUTH_TOKEN repository secret (from
-# `claude setup-token`), and have the Claude GitHub App installed on the repo.
+# Setup per repo: install Trevor's GitHub App on the repo (permissions:
+# Contents, Pull requests and Issues read and write; Checks, Commit statuses
+# and Actions read; no webhook), and add three repository secrets:
+# CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), ISSUE_TO_PR_APP_ID (the
+# app's numeric App ID) and ISSUE_TO_PR_APP_PRIVATE_KEY (the app's .pem file).
 
 name: Issue to PR
 
@@ -72,8 +80,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      issues: read
-      id-token: write
+      # Write only for the fallback comment when the app token can't be had.
+      issues: write
     env:
       ISSUE_NUMBER: ${{ inputs.issue_number || github.event.issue.number }}
     steps:
@@ -137,14 +145,38 @@ jobs:
           fi
 
       - name: Give gh and git a self-refreshing App token
+        env:
+          APP_ID: ${{ secrets.ISSUE_TO_PR_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ISSUE_TO_PR_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "$APP_ID" ] || [ -z "$APP_PRIVATE_KEY" ]; then
+            echo "::error::Add the ISSUE_TO_PR_APP_ID and ISSUE_TO_PR_APP_PRIVATE_KEY repository secrets (see the header of this file)."
+            exit 1
+          fi
           bin="$RUNNER_TEMP/bin"
           mkdir -p "$bin"
           real_gh="$(command -v gh)"
+          echo "REAL_GH=$real_gh" >>"$GITHUB_ENV"
+          umask 077
+          printf '%s\n' "$APP_PRIVATE_KEY" >"$RUNNER_TEMP/app.pem"
+          printf '%s' "$APP_ID" >"$RUNNER_TEMP/app.id"
 
-          # Prints a Claude GitHub App installation token for this repo, minted
-          # from the job's OIDC token. Mints a new one after 45 minutes, because
+          # Prints a short-lived JWT for Trevor's own GitHub App, signed with
+          # the app's private key. GitHub accepts it only for app-level calls.
+          cat >"$bin/app-jwt" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now="$(date +%s)"
+          header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+          payload="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$(cat "$RUNNER_TEMP/app.id")" | b64url)"
+          sig="$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$RUNNER_TEMP/app.pem" -binary | b64url)"
+          printf '%s.%s.%s' "$header" "$payload" "$sig"
+          EOF
+
+          # Prints an installation token of that app, limited to this repo and
+          # the permissions below. Mints a new one after 45 minutes, because
           # installation tokens expire after an hour and a run can take longer.
           cat >"$bin/app-token" <<'EOF'
           #!/usr/bin/env bash
@@ -156,17 +188,17 @@ jobs:
             cat "$cache"
             exit 0
           fi
-          oidc="$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=claude-code-github-action" | jq -r '.value')"
-          body='{"permissions":{"contents":"write","pull_requests":"write","issues":"write","checks":"read","statuses":"read","actions":"read"}}'
-          token="$(curl -fsS -X POST -H "Authorization: Bearer $oidc" -H 'Content-Type: application/json' \
-            -d "$body" https://api.anthropic.com/api/github/github-app-token-exchange \
-            | jq -r '.token // .app_token // empty')"
-          [ -n "$token" ] || { echo "app-token: the exchange returned no token" >&2; exit 1; }
+          jwt="$("$RUNNER_TEMP/bin/app-jwt")"
+          api() { curl -fsS -H "Authorization: Bearer $jwt" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "$@"; }
+          installation="$(api "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/installation" | jq -r '.id')"
+          body="$(jq -cn --arg repo "${GITHUB_REPOSITORY#*/}" '{repositories: [$repo], permissions: {contents: "write", pull_requests: "write", issues: "write", checks: "read", statuses: "read", actions: "read"}}')"
+          token="$(api -X POST -d "$body" "$GITHUB_API_URL/app/installations/$installation/access_tokens" | jq -r '.token // empty')"
+          [ -n "$token" ] || { echo "app-token: GitHub returned no installation token" >&2; exit 1; }
           umask 077
           printf '%s' "$token" >"$cache"
           printf '%s' "$token"
           EOF
+          chmod +x "$bin/app-jwt" "$bin/app-token"
 
           # A gh that always carries a fresh token. Archon's forge plugin runs
           # `gh auth token` per operation when no token is in its environment,
@@ -178,14 +210,17 @@ jobs:
           export GH_TOKEN
           exec "$real_gh" "\$@"
           EOF
-          chmod +x "$bin/app-token" "$bin/gh"
-          echo "$bin" >>"$GITHUB_PATH"
+          chmod +x "$bin/gh"
 
           token="$("$bin/app-token")"
           echo "::add-mask::$token"
-          bot_id="$(GH_TOKEN="$token" "$real_gh" api 'users/claude[bot]' --jq .id)"
-          git config --global user.name "claude[bot]"
-          git config --global user.email "${bot_id}+claude[bot]@users.noreply.github.com"
+          # The app's own name, so commits and PRs show as <slug>[bot].
+          slug="$(curl -fsS -H "Authorization: Bearer $("$bin/app-jwt")" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/app" | jq -r '.slug')"
+          # Only now, with a working token, put the wrapper ahead of the real gh.
+          echo "$bin" >>"$GITHUB_PATH"
+          bot_id="$(GH_TOKEN="$token" "$real_gh" api "users/${slug}[bot]" --jq .id)"
+          git config --global user.name "${slug}[bot]"
+          git config --global user.email "${bot_id}+${slug}[bot]@users.noreply.github.com"
           git config --global credential.https://github.com.helper ""
           git config --global --add credential.https://github.com.helper "!$bin/gh auth git-credential"
 
@@ -226,8 +261,17 @@ jobs:
 
       - name: Link the result on the issue
         if: always()
+        env:
+          FALLBACK_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The app token when there is one; otherwise the job's own token, so a
+          # run that failed before the app token still says so on the issue.
+          real_gh="${REAL_GH:-$(command -v gh)}"
+          GH_TOKEN="$("$RUNNER_TEMP/bin/app-token" 2>/dev/null || true)"
+          GH_TOKEN="${GH_TOKEN:-$FALLBACK_TOKEN}"
+          export GH_TOKEN
+          gh() { "$real_gh" "$@"; }
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           pr_url="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "claude/issue-$ISSUE_NUMBER" --state all --json url --jq '.[0].url // ""' || true)"
           if [ -n "$pr_url" ]; then
