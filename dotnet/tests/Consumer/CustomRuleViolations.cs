@@ -137,3 +137,10 @@ public static class ApiResponseExtensions
 {
     public static ApiResponseAssertions<T> Should<T>(this ApiResponse<T> subject) => new(subject);
 }
+
+// TVRM0009 no-domain-static-helper. Every project that compiles this file is named *.Domain, so the
+// default domain-project pattern in the curated globalconfig applies.
+public static class PriceRules
+{
+    public static decimal Total(decimal net, decimal tax) => net + tax;
+}

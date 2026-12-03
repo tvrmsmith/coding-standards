@@ -33,6 +33,7 @@ src/Tvrmsmith.Analyzers/
   CommentBlockLengthAnalyzer.cs              # TVRM0006
   NoAnonymousObjectComparisonAnalyzer.cs     # TVRM0007
   NoCommentsAnalyzer.cs                      # TVRM0008
+  NoDomainStaticHelperAnalyzer.cs            # TVRM0009
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
   build/Tvrmsmith.Analyzers.props            # nupkg auto-import, for the published package
@@ -69,6 +70,7 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0006` | `comment-block-length` | a run of non-documentation comments over the line budget |
 | `TVRM0007` | `no-anonymous-object-comparison` | an anonymous-object subject compared with an anonymous-object expectation |
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
+| `TVRM0009` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, or a public static delegate-typed field or property, on a type with no instance state or behaviour |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
 
@@ -116,6 +118,23 @@ one `Should()`, which needs no scope. Otherwise it says to use an `AssertionScop
 `new { }` bundles nothing and stays silent. Either side may be a `var` local the rule follows back
 to its `new { ... }`, the only other place C# can hold an anonymous type. It reads the declaration
 alone, so a bundle later reassigned from a projection of the same shape still reports.
+
+**`TVRM0009` decides a domain project by assembly name, and a helper by what the type holds.**
+A domain project is one whose assembly name matches the regex in
+`tvrmsmith_domain_assembly_pattern`, read from the global analyzer config. The default,
+`(^|\.)Domain$`, matches `Domain` and any name ending in `.Domain`, and so leaves out
+`Acme.Domain.Tests`, where static test builders are legitimate. It is restated in the curated
+globalconfig, so widening or narrowing it is a config edit, and a target repo can override it in
+its own global config. A missing, blank or invalid value falls back to the default. The holder is
+judged on symbols, not syntax: a `static` class, or any class, struct, record or interface that
+declares no instance member other than constructors and nested types, so a sealed class with a
+private constructor cannot dodge it. Each public static method that is not an extension method is
+reported on its own name, with the type's name as a second location, so adding a helper or making
+a type public or static blocks the commit and editing an unrelated line of a legacy helper does
+not. A public static field or property of a delegate type counts as a method, because it holds
+behaviour. Constants, other static data, extension methods, and static abstract or virtual
+interface members are exempt. To measure the whole backlog rather than the changed lines, build
+with `-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0009`.
 
 `tools/MeasureA5` is how the split above was decided rather than argued. It parses a target repo
 with Roslyn and counts each shape, including the sub-buckets that separate the legitimate

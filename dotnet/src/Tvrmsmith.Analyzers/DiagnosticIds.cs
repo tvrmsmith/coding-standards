@@ -53,4 +53,10 @@ public static class DiagnosticIds
     /// suppression or directive a tool reads, or one in generated code.
     /// </summary>
     public const string NoComments = "TVRM0008";
+
+    /// <summary>
+    /// <c>no-domain-static-helper</c>. A public static method, or a public static delegate-typed
+    /// field or property, on a static helper type in a domain project.
+    /// </summary>
+    public const string NoDomainStaticHelper = "TVRM0009";
 }

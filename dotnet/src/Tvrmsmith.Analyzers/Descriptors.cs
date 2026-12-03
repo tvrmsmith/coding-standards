@@ -19,6 +19,8 @@ internal static class Descriptors
 
     private const string CommentCategory = "Tvrmsmith.Comments";
 
+    private const string DesignCategory = "Tvrmsmith.Design";
+
     private const string SkillReferences =
         "https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/test-best-practices/references/";
 
@@ -28,6 +30,8 @@ internal static class Descriptors
     private const string NoCommentsDocs =
         "https://github.com/tvrmsmith/coding-standards/blob/main/packages/eslint-plugin-tvrmsmith/docs/rules/no-comments.md";
 
+    private const string NoDomainStaticHelperDocs =
+        "https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/coding-standards/SKILL.md#logic-lives-with-its-data";
 
     /// <summary>TVRM0001 — <c>combine-assertions-on-same-object</c>.</summary>
     public static readonly DiagnosticDescriptor CombineAssertionsOnSameObject = new(
@@ -203,4 +207,21 @@ internal static class Descriptors
             + "doc comments on declarations, ReSharper, Rider and Sonar suppression comments, and "
             + "generated code are exempt.",
         helpLinkUri: NoCommentsDocs);
+
+    /// <summary>TVRM0009 <c>no-domain-static-helper</c>.</summary>
+    public static readonly DiagnosticDescriptor NoDomainStaticHelper = new(
+        id: DiagnosticIds.NoDomainStaticHelper,
+        title: "Public static helper in a domain project",
+        messageFormat:
+            "'{0}' is a public static helper in a domain project; put this behaviour on the type it "
+            + "belongs to or on a value object",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description:
+            "Static imperative helpers pull behaviour away from the type it belongs to, so domain "
+            + "invariants end up enforced by whoever remembers to call the helper. Constants, static "
+            + "fields and properties that are not delegates, and classes holding only extension "
+            + "methods are exempt.",
+        helpLinkUri: NoDomainStaticHelperDocs);
 }

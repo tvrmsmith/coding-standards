@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <AssemblyName>Consumer.Domain</AssemblyName>
 
     <!-- This project exists to emit diagnostics. Never fail its build on them. -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>

@@ -137,7 +137,13 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
    belongs in a test. Core ESLint has only slices of it: `no-inline-comments` reaches trailing
    comments and `no-warning-comments` reaches TODO markers.
 
-Go needs three of the eight and no more. `testifylint` covers A2 and most of A5 on its own, which is
+9. `no-domain-static-helper`, Roslyn only (`TVRM0009`). In a domain project, recognised by an
+   assembly-name regex in the curated globalconfig, reports each public static method that is not
+   an extension method on a type with no instance state or behaviour, and each public static
+   delegate-typed field or property there. Constants and other static data, and pure
+   extension-method classes, are exempt. `dotnet/README.md` covers how the scope is decided.
+
+Go needs three of the nine and no more. `testifylint` covers A2 and most of A5 on its own, which is
 why the Go half has one hand-written assertion rule where C# needed six, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the
