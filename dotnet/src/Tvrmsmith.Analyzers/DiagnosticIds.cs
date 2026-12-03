@@ -71,4 +71,10 @@ public static class DiagnosticIds
     /// declared in the compiling assembly, where the varying behavior belongs on the base.
     /// </summary>
     public const string NoSubtypeBranching = "TVRM0011";
+
+    /// <summary>
+    /// <c>no-assertion-in-loop</c>. An assertion that runs once per iteration of a loop in a test
+    /// method, outside an <c>AssertionScope</c> around the loop.
+    /// </summary>
+    public const string NoAssertionInLoop = "TVRM0012";
 }

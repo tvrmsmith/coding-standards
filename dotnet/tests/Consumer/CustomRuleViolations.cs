@@ -95,6 +95,16 @@ public class CustomRuleViolations
         sides.Should().Be(3);
     }
 
+    // TVRM0012 no-assertion-in-loop.
+    [Fact]
+    public void AssertedOncePerIteration()
+    {
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            number.Should().BePositive();
+        }
+    }
+
     // TVRM0007 no-anonymous-object-comparison.
     [Fact]
     public void UnrelatedValuesBundledIntoAnAnonymousSubject()
