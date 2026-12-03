@@ -46,7 +46,6 @@ namespace Tvrmsmith.Analyzers;
 public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
 {
     private const string HaveCountMethodName = "HaveCount";
-    private const string AssertionScopeTypeName = "AssertionScope";
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
@@ -114,9 +113,7 @@ public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <remarks>
     /// The walk stops at the enclosing method, lambda or local function, so a scope opened in an
-    /// unrelated sibling never reaches here. A using-*declaration* is treated as covering its whole
-    /// block rather than only the statements that follow it: the ordering that would make the
-    /// difference — assertions above the declaration — is not a shape worth the extra machinery.
+    /// unrelated sibling never reaches here.
     /// </remarks>
     private static bool IsUnderAssertionScope(
         SyntaxNode block,
@@ -127,13 +124,7 @@ public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
         {
             switch (current)
             {
-                case UsingStatementSyntax usingStatement
-                    when CreatesAssertionScope(usingStatement.Expression, semanticModel, cancellationToken)
-                        || DeclaresAssertionScope(usingStatement.Declaration, semanticModel, cancellationToken):
-                    return true;
-
-                case BlockSyntax candidate
-                    when HasAssertionScopeUsingDeclaration(candidate, semanticModel, cancellationToken):
+                case var scope when scope.OpensAssertionScope(semanticModel, cancellationToken):
                     return true;
 
                 case BaseMethodDeclarationSyntax:
@@ -145,57 +136,6 @@ public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
-
-    /// <summary>The <c>using var scope = new AssertionScope();</c> spelling, which opens no block.</summary>
-    private static bool HasAssertionScopeUsingDeclaration(
-        BlockSyntax block,
-        SemanticModel semanticModel,
-        CancellationToken cancellationToken)
-    {
-        foreach (var statement in block.Statements)
-        {
-            if (statement is LocalDeclarationStatementSyntax declaration
-                && declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)
-                && DeclaresAssertionScope(declaration.Declaration, semanticModel, cancellationToken))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool DeclaresAssertionScope(
-        VariableDeclarationSyntax? declaration,
-        SemanticModel semanticModel,
-        CancellationToken cancellationToken)
-    {
-        if (declaration is null)
-        {
-            return false;
-        }
-
-        foreach (var variable in declaration.Variables)
-        {
-            if (CreatesAssertionScope(variable.Initializer?.Value, semanticModel, cancellationToken))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Matched on the type name alone, so the rule reads AwesomeAssertions and FluentAssertions
-    /// the same way — the namespaces differ, the type does not.
-    /// </summary>
-    private static bool CreatesAssertionScope(
-        ExpressionSyntax? expression,
-        SemanticModel semanticModel,
-        CancellationToken cancellationToken) =>
-        expression is not null
-        && semanticModel.GetTypeInfo(expression, cancellationToken).Type?.Name == AssertionScopeTypeName;
 
     /// <summary>
     /// <c>items.Should().HaveCount(2)</c> followed by assertions that index into <c>items</c>.

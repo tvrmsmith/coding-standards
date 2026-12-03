@@ -146,9 +146,19 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
     backfill, goes through a waiver.
     [`dotnet/README.md`](dotnet/README.md#tvrm0010-no-raw-sql-in-migrations) says how its scope is
     decided. Neither TypeScript nor Go has EF Core, so there is no counterpart.
+11. `no-subtype-branching`, Roslyn only (`TVRM0011`). Catches code that branches on which subtype
+    a value is, through any of C#'s subtype tests, when the hierarchy is a class hierarchy declared
+    in the same assembly, or a record base tests its own subtypes. The behavior belongs on the base
+    as a virtual or abstract member. Record outcome unions interpreted by their callers, interface
+    probes and bases from other assemblies are out of scope; `dotnet/README.md` records why.
+12. `no-assertion-in-loop`, Roslyn only (`TVRM0012`). Catches an assertion that runs once per
+    iteration of a loop in a test method, because the first failing case stops the test and hides
+    the rest. The rewrite is a parameterised test with one case per row, or one assertion over the
+    collected results. An `AssertionScope` around the whole loop is exempt. `dotnet/README.md`
+    records how its scope is decided.
 
-Go needs three of the ten and no more. `testifylint` covers A2 and most of A5 on its own, which is
-why the Go half has one hand-written assertion rule where C# needed six, and A4 has no Go shape
+Go needs three of the twelve and no more. `testifylint` covers A2 and most of A5 on its own, which is
+why the Go half has one hand-written assertion rule where C# needed seven, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the
 rest of the rule tables.

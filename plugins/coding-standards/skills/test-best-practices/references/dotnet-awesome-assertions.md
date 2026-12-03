@@ -185,6 +185,37 @@ one that is none of those, a branch the test can skip entirely and still pass. D
 value before the assertion and assert unconditionally. To assert that something threw, assert on
 the throwing call rather than inside a `catch`.
 
+## Never Assert Inside a Loop (custom rule)
+
+An assertion in a loop throws on the first failing case, so the cases after it are never checked
+and the failure names one of them. Use a parameterised test with one case per row, or collect the
+results and assert once.
+
+```csharp
+// BAD. TVRM0012. The first non-positive age hides every later one.
+foreach (var item in items)
+{
+    item.Age.Should().BePositive();
+}
+
+// BAD. The same loop, spelled as ForEach.
+items.ForEach(item => item.Age.Should().BePositive());
+
+// GOOD. One case per row.
+[Theory]
+[InlineData(1)]
+[InlineData(2)]
+public void AgeIsPositive(int age) => age.Should().BePositive();
+
+// GOOD. One assertion over the collection names every mismatch.
+items.Should().AllSatisfy(item => item.Age.Should().BePositive());
+```
+
+`for`, `foreach`, `while`, `do` and a delegate passed to `ForEach` are all the same loop to the
+rule, and so is a local function the loop calls. An `AssertionScope` that encloses the whole loop
+is exempt, because it collects every iteration's failure. One opened inside the loop body is not:
+it throws at the end of the first failing iteration.
+
 ## Audit Trail Pattern
 
 A worked composite of the expressive-chain and type-check guidelines above.
@@ -213,3 +244,4 @@ _auditor.AuditTrailLogs.Should().ContainSingle()
 | Type check only | `BeOfType<T>()` |
 | Nullable value | Construct expected value, use `Be()` — no `!` or `?.` |
 | Multiple unrelated assertions | Wrap in `AssertionScope`, one `Should()` per value, no anonymous subject |
+| Same check over many cases | `[Theory]` one case per row, or `AllSatisfy` on the collection, never a loop |
