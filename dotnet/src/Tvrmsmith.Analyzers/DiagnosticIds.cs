@@ -55,8 +55,14 @@ public static class DiagnosticIds
     public const string NoComments = "TVRM0008";
 
     /// <summary>
-    /// <c>no-domain-static-helper</c>. A public static method, or a public static delegate-typed
-    /// field or property, on a static helper type in a domain project.
+    /// <c>no-reflection-member-write</c>. Any reflection-based write to a property or field in a
+    /// test project.
     /// </summary>
-    public const string NoDomainStaticHelper = "TVRM0009";
+    public const string NoReflectionMemberWrite = "TVRM0009";
+
+    /// <summary>
+    /// <c>no-domain-static-helper</c>. A public static method that is not an extension method, on a
+    /// static helper type in a domain project.
+    /// </summary>
+    public const string NoDomainStaticHelper = "TVRM0013";
 }

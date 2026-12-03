@@ -33,7 +33,9 @@ src/Tvrmsmith.Analyzers/
   CommentBlockLengthAnalyzer.cs              # TVRM0006
   NoAnonymousObjectComparisonAnalyzer.cs     # TVRM0007
   NoCommentsAnalyzer.cs                      # TVRM0008
-  NoDomainStaticHelperAnalyzer.cs            # TVRM0009
+  NoReflectionMemberWriteAnalyzer.cs         # TVRM0009
+  TestProjectRecognition.cs                  # decides which compilations are test projects
+  NoDomainStaticHelperAnalyzer.cs            # TVRM0013
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
   build/Tvrmsmith.Analyzers.props            # nupkg auto-import, for the published package
@@ -70,7 +72,8 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0006` | `comment-block-length` | a run of non-documentation comments over the line budget |
 | `TVRM0007` | `no-anonymous-object-comparison` | an anonymous-object subject compared with an anonymous-object expectation |
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
-| `TVRM0009` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, or a public static delegate-typed field or property, on a type with no instance state or behaviour |
+| `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
+| `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
 
@@ -119,22 +122,30 @@ one `Should()`, which needs no scope. Otherwise it says to use an `AssertionScop
 to its `new { ... }`, the only other place C# can hold an anonymous type. It reads the declaration
 alone, so a bundle later reassigned from a projection of the same shape still reports.
 
-**`TVRM0009` decides a domain project by assembly name, and a helper by what the type holds.**
-A domain project is one whose assembly name matches the regex in
-`tvrmsmith_domain_assembly_pattern`, read from the global analyzer config. The default,
-`(^|\.)Domain$`, matches `Domain` and any name ending in `.Domain`, and so leaves out
-`Acme.Domain.Tests`, where static test builders are legitimate. It is restated in the curated
-globalconfig, so widening or narrowing it is a config edit, and a target repo can override it in
-its own global config. A missing, blank or invalid value falls back to the default. The holder is
-judged on symbols, not syntax: a `static` class, or any class, struct, record or interface that
-declares no instance member other than constructors and nested types, so a sealed class with a
-private constructor cannot dodge it. Each public static method that is not an extension method is
-reported on its own name, with the type's name as a second location, so adding a helper or making
-a type public or static blocks the commit and editing an unrelated line of a legacy helper does
-not. A public static field or property of a delegate type counts as a method, because it holds
-behaviour. Constants, other static data, extension methods, and static abstract or virtual
-interface members are exempt. To measure the whole backlog rather than the changed lines, build
-with `-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0009`.
+**`TVRM0009` runs only in a test project, and `TestProjectRecognition.cs` alone decides what one
+is.** A compilation counts when it references a test framework (`xunit.core`, `xunit.v3.core`,
+`nunit.framework`, MSTest's `Microsoft.VisualStudio.TestPlatform.TestFramework` or `TUnit.Core`),
+or when a `.`-separated segment of its assembly name ends with `Test`, `Tests` or `Testing`, or
+starts with `Test` followed by an uppercase letter or a digit. The name half reaches the fixture
+and builder libraries that reference no framework; it is case-sensitive, so `Acme.Testimonials`,
+`Acme.Contest` and `Acme.Latest` stay out. Tightening the scope is an edit to that one file.
+**`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
+A domain project is one whose assembly name matches a regex. The default, `(^|\.)Domain$`, lives
+only in `NoDomainStaticHelperAnalyzer.cs`; it matches `Domain` and any name ending in `.Domain`,
+and so leaves out `Acme.Domain.Tests`, where static test builders are legitimate. To widen or
+narrow it, a target repo sets `tvrmsmith_domain_assembly_pattern` in its own global config; the
+curated globalconfig deliberately does not restate the default, so there is one owner. A missing,
+blank or invalid value falls back to the default. The holder is judged on symbols, not syntax: a
+`static` class, or any class, struct, record or interface with no instance member other than
+constructors and nested types, declared or inherited from a base type below `object`. So a
+sealed class with a private constructor cannot dodge it, and `Order : Entity` with a static
+factory stays silent because it inherits its state. Each public static method that is not an
+extension method is reported on its own name, with the type's name as a second location, so
+adding a helper or making a type public or static blocks the commit and editing an unrelated line
+of a legacy helper does not. Constants, `static readonly` fields and every other static field or
+property are exempt whatever their type, as are extension methods and static abstract or virtual
+interface members. To measure the whole backlog rather than the changed lines, build with
+`-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`.
 
 `tools/MeasureA5` is how the split above was decided rather than argued. It parses a target repo
 with Roslyn and counts each shape, including the sub-buckets that separate the legitimate

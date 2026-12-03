@@ -19,6 +19,8 @@ internal static class Descriptors
 
     private const string CommentCategory = "Tvrmsmith.Comments";
 
+    private const string TestsCategory = "Tvrmsmith.Tests";
+
     private const string DesignCategory = "Tvrmsmith.Design";
 
     private const string SkillReferences =
@@ -29,6 +31,9 @@ internal static class Descriptors
 
     private const string NoCommentsDocs =
         "https://github.com/tvrmsmith/coding-standards/blob/main/packages/eslint-plugin-tvrmsmith/docs/rules/no-comments.md";
+
+    private const string TestBestPracticesSkill =
+        "https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/test-best-practices/SKILL.md";
 
     private const string NoDomainStaticHelperDocs =
         "https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/coding-standards/SKILL.md#logic-lives-with-its-data";
@@ -208,7 +213,28 @@ internal static class Descriptors
             + "generated code are exempt.",
         helpLinkUri: NoCommentsDocs);
 
-    /// <summary>TVRM0009 <c>no-domain-static-helper</c>.</summary>
+    /// <summary>TVRM0009 <c>no-reflection-member-write</c>.</summary>
+    /// <remarks>
+    /// Like <see cref="NoComments"/>, the message is written for the coding agent that reads it,
+    /// so it names the fix and not only the violation.
+    /// </remarks>
+    public static readonly DiagnosticDescriptor NoReflectionMemberWrite = new(
+        id: DiagnosticIds.NoReflectionMemberWrite,
+        title: "Do not write members through reflection in tests",
+        messageFormat:
+            "'{0}' writes a member through reflection, which skips the type's own construction "
+            + "rules. Build the object through its real API or a test builder instead.",
+        category: TestsCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description:
+            "A test that writes a property or field through reflection builds a state the type's "
+            + "own API cannot produce, so the test proves nothing about the objects the code "
+            + "really creates. Build the object through its constructor, factory or a test "
+            + "builder. An exception goes through the lint-changed waiver, not a suppression.",
+        helpLinkUri: TestBestPracticesSkill + "#never-write-members-through-reflection-custom-rule");
+
+    /// <summary>TVRM0013 <c>no-domain-static-helper</c>.</summary>
     public static readonly DiagnosticDescriptor NoDomainStaticHelper = new(
         id: DiagnosticIds.NoDomainStaticHelper,
         title: "Public static helper in a domain project",
@@ -221,7 +247,7 @@ internal static class Descriptors
         description:
             "Static imperative helpers pull behaviour away from the type it belongs to, so domain "
             + "invariants end up enforced by whoever remembers to call the helper. Constants, static "
-            + "fields and properties that are not delegates, and classes holding only extension "
-            + "methods are exempt.",
+            + "readonly fields and other static data, and classes holding only extension methods "
+            + "are exempt.",
         helpLinkUri: NoDomainStaticHelperDocs);
 }

@@ -110,21 +110,27 @@ tvrmsmith_comment_block_max_lines = 10
 # the rest, which the pre-commit lint still blocks on when the comment touches a changed line.
 dotnet_diagnostic.TVRM0008.severity = warning
 
+# TVRM0009 no-reflection-member-write: any reflection-based write to a property or field. It only
+# fires in a compilation TestProjectRecognition accepts as a test project, a test framework
+# reference or a test-named assembly segment. Warning like the rest, which the pre-commit lint
+# still blocks on when the write touches a changed line.
+dotnet_diagnostic.TVRM0009.severity = warning
+
 ##
 ## Design: enforcement home for "Logic lives with its data" in coding-standards/SKILL.md.
 ##
 
-# TVRM0009 no-domain-static-helper: a public static helper in a domain project. A static class,
-# or any class, struct, record or interface with no instance state or behaviour, reported for each
-# public static method that is not an extension method and each public static delegate-typed field
-# or property. Constants and other static data are exempt. Warning like the rest, which the
+# TVRM0013 no-domain-static-helper: a public static helper in a domain project. A static class,
+# or any class, struct, record or interface with no instance state or behaviour of its own or
+# inherited, reported for each public static method that is not an extension method. Constants,
+# static readonly fields and other static data are exempt. Warning like the rest, which the
 # pre-commit lint still blocks on when the member or its type's name touches a changed line.
-dotnet_diagnostic.TVRM0009.severity = warning
+dotnet_diagnostic.TVRM0013.severity = warning
 
-# How a domain project is recognised, and the one place that is decided: a regex over the
-# assembly name. The default matches `Domain` and any name ending in `.Domain`, so
-# `Acme.Domain.Tests` is not one. Tune it from measurement, never with a per-type allowlist.
-tvrmsmith_domain_assembly_pattern = (^|\.)Domain$
+# A domain project is one whose assembly name matches the regex the analyzer holds as its default,
+# `(^|\.)Domain$`. The default lives in the analyzer alone; to tune it from measurement, a target
+# repo sets `tvrmsmith_domain_assembly_pattern` in its own global config, never a per-type
+# allowlist. See dotnet/README.md.
 
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #

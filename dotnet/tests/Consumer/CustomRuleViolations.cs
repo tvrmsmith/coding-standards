@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Xunit;
@@ -71,6 +72,17 @@ public class CustomRuleViolations
         page.Number.Should().Be(2); // the page number survives the round trip
     }
 
+    // TVRM0009 no-reflection-member-write.
+    [Fact]
+    public void NumberSetThroughReflection()
+    {
+        var page = new Page();
+
+        typeof(Page).GetProperty(nameof(Page.Number))!.SetValue(page, 2);
+
+        page.Number.Should().Be(2);
+    }
+
     // TVRM0007 no-anonymous-object-comparison.
     [Fact]
     public void UnrelatedValuesBundledIntoAnAnonymousSubject()
@@ -138,8 +150,8 @@ public static class ApiResponseExtensions
     public static ApiResponseAssertions<T> Should<T>(this ApiResponse<T> subject) => new(subject);
 }
 
-// TVRM0009 no-domain-static-helper. Every project that compiles this file is named *.Domain, so the
-// default domain-project pattern in the curated globalconfig applies.
+// TVRM0013 no-domain-static-helper. Every project that compiles this file is named *.Domain, so the
+// analyzer's default domain-project pattern applies.
 public static class PriceRules
 {
     public static decimal Total(decimal net, decimal tax) => net + tax;

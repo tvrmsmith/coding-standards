@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -8,23 +9,24 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Tvrmsmith.Analyzers;
 
 /// <summary>
-/// TVRM0009 <c>no-domain-static-helper</c>: a public static helper in a domain project, which pulls
+/// TVRM0013 <c>no-domain-static-helper</c>: a public static helper in a domain project, which pulls
 /// behaviour away from the type it belongs to.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Judged on symbols, not syntax, so a rewrite of the same thing cannot dodge it. A type is a
-/// helper holder when it is a class, struct or interface that is either <c>static</c> or declares
-/// no instance member other than constructors and nested types: a sealed class with a private
-/// constructor, an abstract class, a record or struct holding only static methods all qualify. An
-/// entity with instance state and a static factory does not.
+/// helper holder when it is a class, struct or interface that is either <c>static</c> or has no
+/// instance member other than constructors and nested types, declared or inherited from a base
+/// type below <see cref="object"/>: a sealed class with a private constructor, an abstract class,
+/// a record or struct holding only static methods all qualify. An entity with instance state and a
+/// static factory does not, and neither does <c>Order : Entity</c> that inherits its state.
 /// </para>
 /// <para>
 /// In a holder that is public all the way out, each public static ordinary method that is not an
-/// extension method is reported, and so is each public static field or property of a delegate
-/// type, because <c>static readonly Func&lt;int, int&gt;</c> holds behaviour, not data. Constants,
-/// other static fields and properties, and extension methods are exempt. Static abstract and
-/// virtual interface members are contracts, not helpers, and are exempt too.
+/// extension method is reported. Constants, <c>static readonly</c> fields and every other static
+/// field or property are data and exempt, whatever their type, as the rule's issue sets out. So
+/// are extension methods. Static abstract and virtual interface members are contracts, not
+/// helpers, and are exempt too.
 /// </para>
 /// <para>
 /// C# 14 extension blocks surface as nested types of <see cref="TypeKind"/> <c>Extension</c>, whose
@@ -143,7 +145,17 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
 
     private static bool IsHolder(INamedTypeSymbol type) =>
         type.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Interface
-        && (type.IsStatic || !type.GetMembers().Any(IsInstanceBehaviourOrState));
+        && (type.IsStatic || !SelfAndBases(type).Any(t => t.GetMembers().Any(IsInstanceBehaviourOrState)));
+
+    private static IEnumerable<INamedTypeSymbol> SelfAndBases(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? current = type;
+             current is not null && current.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType);
+             current = current.BaseType)
+        {
+            yield return current;
+        }
+    }
 
     private static bool IsInstanceBehaviourOrState(ISymbol member) =>
         !member.IsStatic
@@ -152,22 +164,15 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
         && member is not IMethodSymbol { MethodKind: MethodKind.Constructor };
 
     private static bool IsHelperMember(ISymbol member) =>
-        member.IsStatic
-        && member.DeclaredAccessibility == Accessibility.Public
-        && !member.IsImplicitlyDeclared
-        && member switch
-        {
-            IMethodSymbol method => IsHelperMethod(method),
-            IFieldSymbol field => IsDelegate(field.Type),
-            IPropertySymbol property => IsDelegate(property.Type),
-            _ => false,
-        };
+        member is IMethodSymbol method
+        && method.IsStatic
+        && method.DeclaredAccessibility == Accessibility.Public
+        && !method.IsImplicitlyDeclared
+        && IsHelperMethod(method);
 
     private static bool IsHelperMethod(IMethodSymbol method) =>
         method.MethodKind == MethodKind.Ordinary
         && !method.IsExtensionMethod
         && !method.IsAbstract
         && !method.IsVirtual;
-
-    private static bool IsDelegate(ITypeSymbol type) => type.TypeKind == TypeKind.Delegate;
 }

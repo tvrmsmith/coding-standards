@@ -7,9 +7,9 @@ using Xunit;
 
 namespace Tvrmsmith.Analyzers.Tests;
 
-/// <summary>TVRM0009 <c>no-domain-static-helper</c>.</summary>
+/// <summary>TVRM0013 <c>no-domain-static-helper</c>.</summary>
 /// <remarks>
-/// Sources mark each member that must be reported with <c>{|TVRM0009:...|}</c>. Tests that pin the
+/// Sources mark each member that must be reported with <c>{|TVRM0013:...|}</c>. Tests that pin the
 /// holder's additional location spell the spans out, because markup cannot express one.
 /// </remarks>
 public class NoDomainStaticHelperAnalyzerTests
@@ -29,7 +29,7 @@ public class NoDomainStaticHelperAnalyzerTests
     private const string Helper = """
         public static class PriceRules
         {
-            public static decimal {|TVRM0009:Total|}(decimal net, decimal tax) => net + tax;
+            public static decimal {|TVRM0013:Total|}(decimal net, decimal tax) => net + tax;
         }
         """;
 
@@ -61,7 +61,7 @@ public class NoDomainStaticHelperAnalyzerTests
         Run("""
             public static class Lists
             {
-                public static T {|TVRM0009:First|}<T>(T[] items) => items[0];
+                public static T {|TVRM0013:First|}<T>(T[] items) => items[0];
             }
             """);
 
@@ -71,7 +71,7 @@ public class NoDomainStaticHelperAnalyzerTests
             using System.Threading.Tasks;
             public static class Loader
             {
-                public static async Task<int> {|TVRM0009:LoadAsync|}() { await Task.Yield(); return 1; }
+                public static async Task<int> {|TVRM0013:LoadAsync|}() { await Task.Yield(); return 1; }
             }
             """);
 
@@ -80,7 +80,7 @@ public class NoDomainStaticHelperAnalyzerTests
         Run("""
             public static class Clock
             {
-                public static void {|TVRM0009:Tick|}() { }
+                public static void {|TVRM0013:Tick|}() { }
             }
             """);
 
@@ -89,7 +89,7 @@ public class NoDomainStaticHelperAnalyzerTests
         Run("""
             public static class Holder<T>
             {
-                public static T {|TVRM0009:Echo|}(T value) => value;
+                public static T {|TVRM0013:Echo|}(T value) => value;
             }
             """);
 
@@ -120,7 +120,7 @@ public class NoDomainStaticHelperAnalyzerTests
             public sealed class PriceRules
             {
                 private PriceRules() { }
-                public static decimal {|TVRM0009:Total|}(decimal net, decimal tax) => net + tax;
+                public static decimal {|TVRM0013:Total|}(decimal net, decimal tax) => net + tax;
             }
             """);
 
@@ -129,7 +129,7 @@ public class NoDomainStaticHelperAnalyzerTests
         Run("""
             public abstract class PriceRules
             {
-                public static decimal {|TVRM0009:Total|}(decimal net, decimal tax) => net + tax;
+                public static decimal {|TVRM0013:Total|}(decimal net, decimal tax) => net + tax;
             }
             """);
 
@@ -138,7 +138,7 @@ public class NoDomainStaticHelperAnalyzerTests
         Run("""
             public record PriceRules
             {
-                public static decimal {|TVRM0009:Total|}(decimal net, decimal tax) => net + tax;
+                public static decimal {|TVRM0013:Total|}(decimal net, decimal tax) => net + tax;
             }
             """);
 
@@ -147,7 +147,7 @@ public class NoDomainStaticHelperAnalyzerTests
         Run("""
             public struct PriceRules
             {
-                public static decimal {|TVRM0009:Total|}(decimal net, decimal tax) => net + tax;
+                public static decimal {|TVRM0013:Total|}(decimal net, decimal tax) => net + tax;
             }
             """);
 
@@ -156,7 +156,7 @@ public class NoDomainStaticHelperAnalyzerTests
         Run("""
             public interface IPriceRules
             {
-                public static decimal {|TVRM0009:Total|}(decimal net, decimal tax) => net + tax;
+                public static decimal {|TVRM0013:Total|}(decimal net, decimal tax) => net + tax;
             }
             """);
 
@@ -168,7 +168,7 @@ public class NoDomainStaticHelperAnalyzerTests
                 public int Id { get; set; }
                 public static class Rules
                 {
-                    public static bool {|TVRM0009:IsValid|}(int id) => id > 0;
+                    public static bool {|TVRM0013:IsValid|}(int id) => id > 0;
                 }
             }
             """);
@@ -179,37 +179,48 @@ public class NoDomainStaticHelperAnalyzerTests
             public static class Money
             {
                 public static decimal Doubled(this decimal value) => value * 2;
-                public static decimal {|TVRM0009:Sum|}(decimal a, decimal b) => a + b;
+                public static decimal {|TVRM0013:Sum|}(decimal a, decimal b) => a + b;
             }
             """);
 
     [Fact]
-    public Task ReportsAStaticReadonlyDelegateField() =>
+    public Task SilentOnAStaticReadonlyDelegateField() =>
         Run("""
             using System;
             public static class Maths
             {
-                public static readonly Func<int, int> {|TVRM0009:Double|} = x => x * 2;
+                public static readonly Func<int, int> Double = x => x * 2;
             }
             """);
 
     [Fact]
-    public Task ReportsAStaticDelegateProperty() =>
+    public Task SilentOnAStaticDelegateProperty() =>
         Run("""
             using System;
             public static class Hooks
             {
-                public static Action {|TVRM0009:OnSave|} { get; } = () => { };
+                public static Action OnSave { get; } = () => { };
             }
             """);
 
     [Fact]
-    public Task ReportsACustomDelegateTypedStaticField() =>
+    public Task SilentOnACustomDelegateTypedStaticReadonlyField() =>
         Run("""
             public delegate int Pricer(int net);
             public static class Pricers
             {
-                public static readonly Pricer {|TVRM0009:Flat|} = net => net;
+                public static readonly Pricer Flat = net => net;
+            }
+            """);
+
+    [Fact]
+    public Task ReportsTheMethodButNotTheDelegateFieldBesideIt() =>
+        Run("""
+            using System;
+            public static class Maths
+            {
+                public static readonly Func<int, int> Double = x => x * 2;
+                public static int {|TVRM0013:Triple|}(int x) => x * 3;
             }
             """);
 
@@ -292,6 +303,64 @@ public class NoDomainStaticHelperAnalyzerTests
                 private Order(int id) => Id = id;
                 public int Id { get; }
                 public static Order Create(int id) => new(id);
+            }
+            """);
+
+    [Fact]
+    public Task SilentOnAnEntityThatInheritsItsStateAndHasAStaticFactory() =>
+        Run("""
+            using System;
+            public abstract class Entity
+            {
+                protected Entity(Guid id) => Id = id;
+                public Guid Id { get; }
+            }
+
+            public sealed class Order : Entity
+            {
+                private Order(Guid id) : base(id) { }
+                public static Order Create() => new(Guid.NewGuid());
+            }
+            """);
+
+    [Fact]
+    public Task SilentOnARecordThatInheritsItsStateAndHasAStaticFactory() =>
+        Run("""
+            using System;
+            public abstract record DomainEvent(Guid Id);
+
+            public sealed record OrderPlaced(Guid Id) : DomainEvent(Id)
+            {
+                public static OrderPlaced For(Guid orderId) => new(orderId);
+            }
+            """);
+
+    [Fact]
+    public Task SilentOnAnEntityWhoseBaseOnlyHasInstanceBehaviour() =>
+        Run("""
+            public abstract class Entity
+            {
+                public override string ToString() => GetType().Name;
+            }
+
+            public sealed class Order : Entity
+            {
+                public static Order Create() => new();
+            }
+            """);
+
+    [Fact]
+    public Task ReportsAHelperWhoseBaseIsAnotherHelperHolder() =>
+        Run("""
+            public abstract class RulesBase
+            {
+                public static int {|TVRM0013:Seed|}() => 1;
+            }
+
+            public sealed class PriceRules : RulesBase
+            {
+                private PriceRules() { }
+                public static decimal {|TVRM0013:Total|}(decimal net, decimal tax) => net + tax;
             }
             """);
 
