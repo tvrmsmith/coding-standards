@@ -554,6 +554,51 @@ func TestParseSARIFDropsInSourceSuppressedResult(t *testing.T) {
 	}
 }
 
+// TestParseSARIFKeepsInSourceSuppressedUnconfigurableResult pins that a rule
+// whose descriptor carries NotConfigurable is not dropped by an in-source
+// suppression: a waiver is its only exception. An untagged rule in the same
+// run is still dropped.
+func TestParseSARIFKeepsInSourceSuppressedUnconfigurableResult(t *testing.T) {
+	root := testRoot(t)
+	writeSource(t, root, "src/Foo.cs")
+
+	doc := `{"version": "2.1.0", "runs": [{
+		"tool": {"driver": {"rules": [
+			{"id": "TVRM9001", "properties": {"tags": ["NotConfigurable"]}},
+			{"id": "CA1822", "properties": {"tags": ["Telemetry"]}}
+		]}},
+		"results": [
+		{
+			"ruleId": "TVRM9001",
+			"message": {"text": "suppressed but unconfigurable"},
+			"suppressions": [{"kind": "inSource"}],
+			"locations": [{"physicalLocation": {
+				"artifactLocation": {"uri": "src/Foo.cs"},
+				"region": {"startLine": 1}}}]
+		},
+		{
+			"ruleId": "CA1822",
+			"message": {"text": "suppressed in source"},
+			"suppressions": [{"kind": "inSource"}],
+			"locations": [{"physicalLocation": {
+				"artifactLocation": {"uri": "src/Foo.cs"},
+				"region": {"startLine": 2}}}]
+		}
+	]}]}`
+
+	findings, dropped, err := ParseSARIF(strings.NewReader(doc), root)
+
+	if err != nil {
+		t.Fatalf("ParseSARIF() err = %v, want nil", err)
+	}
+	if len(dropped) != 0 {
+		t.Errorf("dropped = %d, want 0", len(dropped))
+	}
+	if len(findings) != 1 || findings[0].Rule != "TVRM9001" || !findings[0].Unconfigurable {
+		t.Fatalf("findings = %#v, want only TVRM9001 marked Unconfigurable", findings)
+	}
+}
+
 // TestParseSARIFKeepsExternallySuppressedResult pins the other half: only an
 // inSource suppression is the repo's own decision. A suppression of any other
 // kind leaves the diagnostic in play.
