@@ -13,11 +13,13 @@ namespace Tvrmsmith.Analyzers;
 /// <remarks>
 /// <para>
 /// Raw SQL in a migration escapes the model, so nothing about it is reviewed the way a model
-/// change is. Every raw statement a migration runs is a <c>SqlOperation</c>, and source can only
-/// produce one of those two ways: call <c>MigrationBuilder.Sql</c>, or construct the operation
-/// itself and add it to <c>MigrationBuilder.Operations</c>. Reporting both, plus a
-/// <c>Sql</c> method group and any override of <c>Sql</c>, is what makes the rule about the
-/// concept rather than one spelling of it.
+/// change is. Every raw statement a migration runs is a <c>SqlOperation</c>, and source that
+/// names it can produce one two ways: call <c>MigrationBuilder.Sql</c>, or construct the operation
+/// itself and add it to <c>MigrationBuilder.Operations</c>. Reporting both in every binding C#
+/// gives them (an override, a method group, a late-bound <c>dynamic</c> call, <c>new T()</c> on a
+/// type parameter constrained to <c>SqlOperation</c>) is what makes the rule about the concept
+/// rather than one spelling of it. Reflection is the one route left open: a member or type named
+/// by a string at run time has no symbol for an analyzer to see.
 /// </para>
 /// <para>
 /// The report lands where the SQL is written, not where a migration class is declared. A helper
@@ -57,8 +59,13 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
                 operation => ReportIf(entryPoints.IsSqlMethod(((IMethodReferenceOperation)operation.Operation).Method), operation),
                 OperationKind.MethodReference);
             start.RegisterOperationAction(
+                operation => ReportIf(entryPoints.IsLateBoundSqlCall((IDynamicInvocationOperation)operation.Operation), operation),
+                OperationKind.DynamicInvocation);
+            start.RegisterOperationAction(
                 operation => ReportIf(entryPoints.IsSqlOperation(operation.Operation.Type), operation),
-                OperationKind.ObjectCreation);
+                OperationKind.ObjectCreation,
+                OperationKind.DynamicObjectCreation,
+                OperationKind.TypeParameterObjectCreation);
         });
     }
 
@@ -76,12 +83,16 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private sealed class RawSqlEntryPoints
     {
+        private const string SqlMethodName = "Sql";
+
+        private readonly INamedTypeSymbol _migrationBuilder;
         private readonly ImmutableArray<IMethodSymbol> _sqlMethods;
         private readonly INamedTypeSymbol _sqlOperation;
 
-        private RawSqlEntryPoints(ImmutableArray<IMethodSymbol> sqlMethods, INamedTypeSymbol sqlOperation)
+        private RawSqlEntryPoints(INamedTypeSymbol migrationBuilder, INamedTypeSymbol sqlOperation)
         {
-            _sqlMethods = sqlMethods;
+            _migrationBuilder = migrationBuilder;
+            _sqlMethods = migrationBuilder.GetMembers(SqlMethodName).OfType<IMethodSymbol>().ToImmutableArray();
             _sqlOperation = sqlOperation;
         }
 
@@ -99,9 +110,7 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
                 return null;
             }
 
-            return new RawSqlEntryPoints(
-                migrationBuilder.GetMembers("Sql").OfType<IMethodSymbol>().ToImmutableArray(),
-                sqlOperation);
+            return new RawSqlEntryPoints(migrationBuilder, sqlOperation);
         }
 
         /// <summary>
@@ -121,12 +130,32 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        /// <summary>Whether <paramref name="type"/> is <c>SqlOperation</c> or derives from it.</summary>
-        public bool IsSqlOperation(ITypeSymbol? type)
+        /// <summary>
+        /// Whether <paramref name="invocation"/> is a late-bound call to <c>Sql</c> that can bind
+        /// to <c>MigrationBuilder.Sql</c> at run time: its receiver is <c>dynamic</c> or a
+        /// <c>MigrationBuilder</c>, the latter when an argument is <c>dynamic</c>.
+        /// </summary>
+        public bool IsLateBoundSqlCall(IDynamicInvocationOperation invocation) =>
+            invocation.Operation is IDynamicMemberReferenceOperation { MemberName: SqlMethodName } member
+            && member.Instance?.Type is { } receiver
+            && (receiver.TypeKind == TypeKind.Dynamic || IsOrDerivesFrom(receiver, _migrationBuilder));
+
+        /// <summary>
+        /// Whether <paramref name="type"/> is <c>SqlOperation</c>, derives from it, or is a type
+        /// parameter constrained to one of those.
+        /// </summary>
+        public bool IsSqlOperation(ITypeSymbol? type) => IsOrDerivesFrom(type, _sqlOperation);
+
+        private static bool IsOrDerivesFrom(ITypeSymbol? type, INamedTypeSymbol target)
         {
+            if (type is ITypeParameterSymbol typeParameter)
+            {
+                return typeParameter.ConstraintTypes.Any(constraint => IsOrDerivesFrom(constraint, target));
+            }
+
             for (var current = type; current is not null; current = current.BaseType)
             {
-                if (SymbolEqualityComparer.Default.Equals(current, _sqlOperation))
+                if (SymbolEqualityComparer.Default.Equals(current, target))
                 {
                     return true;
                 }

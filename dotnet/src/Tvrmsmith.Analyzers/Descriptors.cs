@@ -231,8 +231,9 @@ internal static class Descriptors
             "A migration should be generated from the model, so every schema change is one a "
             + "reviewer reads in the model. Raw SQL runs outside it: nothing in the model records a "
             + "trigger, a policy or a backfill a migration added by hand. Reports a call to "
-            + "MigrationBuilder.Sql or an override of it, a reference to it as a method group, and "
-            + "the construction of a SqlOperation or a type derived from one, wherever it is "
+            + "MigrationBuilder.Sql or an override of it, early or late bound, a reference to it as a "
+            + "method group, and the construction of a SqlOperation, a type derived from one or a "
+            + "type parameter constrained to one, wherever it is "
             + "written, generated code included. Projects that do not reference EF Core's "
             + "relational migrations are not analyzed.",
         helpLinkUri: NoRawSqlInMigrationsDocs);

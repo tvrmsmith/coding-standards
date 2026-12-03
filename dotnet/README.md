@@ -139,11 +139,14 @@ statement:
 | `migrationBuilder.Sql(...)`, any argument order, `?.` included | the call |
 | a call to an override of `Sql` on a `MigrationBuilder` subclass, and the `base.Sql` inside it | each call |
 | `Sql` taken as a method group, `Func<...> run = migrationBuilder.Sql` | the method group |
+| a late-bound call to `Sql` through `dynamic`, on a `dynamic` receiver or with a `dynamic` argument | the call |
 | `new SqlOperation { Sql = ... }`, target-typed `new()` included | the construction |
-| `new` of any type derived from `SqlOperation` | the construction |
+| `new` of any type derived from `SqlOperation`, or `new T()` with `T` constrained to one | the construction |
 
-Every raw statement a migration runs is a `SqlOperation`, and source can produce one only by
-calling `Sql` or by constructing the operation, so those rows cover the concept. A helper extension
+Every raw statement a migration runs is a `SqlOperation`, and source that names it can produce one
+only by calling `Sql` or by constructing the operation, so those rows cover the concept. Reflection
+is the one route left open: a method or type named by a string at run time has no symbol an
+analyzer can see, so `GetMethod("Sql")` or `Activator.CreateInstance` is a review matter. A helper extension
 that wraps `Sql` reports once, inside the helper, because that is where the SQL is written and where
 its waiver belongs; the migrations calling the helper stay silent.
 
@@ -164,8 +167,9 @@ How the scope is decided, and how to change it:
   written in a migration, and is not reported either.
 - **One place to adjust.** `RawSqlEntryPoints` in `NoRawSqlInMigrationsAnalyzer.cs` holds the
   symbols that count as raw SQL and nothing else decides it. Tightening to migrations only is a
-  check there that the containing type derives from `Migration`, and it moves a helper's report to
-  each of its callers; dropping a row of the table above is removing its symbol there.
+  check there that the containing type derives from `Migration`. That drops the SQL a helper wraps
+  rather than moving its report to the helper's callers, since a caller invokes the helper, not
+  `Sql`. Dropping a row of the table above is removing its symbol there.
 
 A legitimate use is waived like any other finding, one waiver per finding: `lint-changed` prints
 the command when the pre-commit hook blocks on it. Like every id here it is a warning, so a build
