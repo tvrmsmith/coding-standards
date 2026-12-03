@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Consumer;
@@ -83,7 +84,18 @@ public class CustomRuleViolations
         page.Number.Should().Be(2);
     }
 
-    // TVRM0010 no-assertion-in-loop.
+    // TVRM0011 no-subtype-branching.
+    [Fact]
+    public void BranchedOnWhichSubtypeAShapeIs()
+    {
+        Shape shape = new Triangle();
+
+        var sides = shape switch { Triangle => 3, _ => 4 };
+
+        sides.Should().Be(3);
+    }
+
+    // TVRM0012 no-assertion-in-loop.
     [Fact]
     public void AssertedOncePerIteration()
     {
@@ -125,12 +137,25 @@ public class CustomRuleViolations
     }
 }
 
+// TVRM0010 no-raw-sql-in-migrations.
+public class AddAuditTrigger : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.Sql("CREATE TRIGGER audit AFTER INSERT ON Orders BEGIN SELECT 1; END");
+}
+
 public sealed class Page
 {
     public int Number { get; set; }
     public int Size { get; set; }
     public int Total { get; set; }
 }
+
+public abstract class Shape { }
+
+public sealed class Triangle : Shape { }
+
+public sealed class Square : Shape { }
 
 public sealed class Envelope
 {

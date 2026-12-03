@@ -20,6 +20,14 @@ Three distinct judgments live here:
 - **Parse, don't validate** — whether a primitive is "primitive obsession" is contextual.
 - **Domain invariants vs DTO semantics** — architectural boundary intent.
 
+A value knows its own meaning. Enums mapped onto each other, or a rule such as "which outcomes
+are final" listed in two places, are two sources of truth that drift apart → put the meaning on
+the value itself, as a member of its type, so there is one.
+
+Encapsulation over inheritance, with one exception: a closed set of persisted kinds mapped
+table-per-hierarchy. There, inheritance with the behaviour on the base type is right, and callers
+call that behaviour rather than branch on the subtype.
+
 ## Code smells
 Grounded in Fowler, _Refactoring_ ch.3. A smell is always a judgement call in context, never a hard
 violation, and a documented repo standard that endorses one of these shapes wins over the list.

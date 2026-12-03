@@ -5,7 +5,7 @@ using Verify = Tvrmsmith.Analyzers.Tests.AssertionAnalyzerTest<
 
 namespace Tvrmsmith.Analyzers.Tests;
 
-/// <summary>TVRM0010 <c>no-assertion-in-loop</c>.</summary>
+/// <summary>TVRM0012 <c>no-assertion-in-loop</c>.</summary>
 public class NoAssertionInLoopAnalyzerTests
 {
     [Fact]
