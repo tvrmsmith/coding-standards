@@ -25,8 +25,10 @@ namespace Tvrmsmith.Analyzers;
 /// a property setter.
 /// </para>
 /// <para>
-/// A fetched setter that is only compared with null, or handed to <c>Should()</c>, is a test that
-/// a property is read-only, so it is left alone.
+/// A fetched setter that is only compared with null, by a constant null pattern, <c>==</c>,
+/// <c>!=</c> or a <c>Should().BeNull()</c> statement, is a test that a property is read-only, so it
+/// is left alone. A write API taken as a delegate is reported where it is taken, since the
+/// arguments that could show it to be a read are not known there.
 /// </para>
 /// <para>
 /// Outside the concept by decision: <c>RuntimeHelpers.GetUninitializedObject</c> and non-public
@@ -70,6 +72,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             start.RegisterOperationAction(
                 operation => AnalyzeInvocation(operation, symbols), OperationKind.Invocation);
             start.RegisterOperationAction(
+                operation => AnalyzeMethodReference(operation, symbols), OperationKind.MethodReference);
+            start.RegisterOperationAction(
                 operation => AnalyzePropertyReference(operation, symbols), OperationKind.PropertyReference);
             start.RegisterSymbolAction(symbol => AnalyzeMethod(symbol, symbols), SymbolKind.Method);
         });
@@ -78,16 +82,31 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeInvocation(OperationAnalysisContext context, ReflectionSymbols symbols)
     {
         var invocation = (IInvocationOperation)context.Operation;
-        var api = MemberWriteApi(invocation, symbols);
+        var api = MemberWriteApi(invocation.TargetMethod, invocation, symbols);
         if (api is not null)
         {
             Report(context, invocation, api);
         }
     }
 
-    private static string? MemberWriteApi(IInvocationOperation invocation, ReflectionSymbols symbols)
+    /// <summary>A write API taken as a delegate, such as <c>Action&lt;object?, object?&gt; set = prop.SetValue</c>.</summary>
+    private static void AnalyzeMethodReference(OperationAnalysisContext context, ReflectionSymbols symbols)
     {
-        var method = invocation.TargetMethod;
+        var reference = (IMethodReferenceOperation)context.Operation;
+        var api = MemberWriteApi(reference.Method, invocation: null, symbols);
+        if (api is not null)
+        {
+            Report(context, reference, api);
+        }
+    }
+
+    /// <summary>
+    /// The write API <paramref name="method"/> is, or null. <paramref name="invocation"/> is null
+    /// when the arguments are unknown, and an unknown argument cannot be shown to be a read.
+    /// </summary>
+    private static string? MemberWriteApi(
+        IMethodSymbol method, IInvocationOperation? invocation, ReflectionSymbols symbols)
+    {
         return method.Name switch
         {
             "SetValue" or "SetValueDirect" => ValueSetterOwner(method.ContainingType, symbols) is { } owner
@@ -96,17 +115,17 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             "GetSetMethod" when InheritsFrom(method.ContainingType, symbols.PropertyInfo)
                 && !IsOnlyNullTested(invocation) => "PropertyInfo.GetSetMethod",
             "GetMethod" when InheritsFrom(method.ContainingType, symbols.Type)
-                && NamesASetter(invocation) && !IsOnlyNullTested(invocation) => "Type.GetMethod",
+                && MayNameASetter(invocation) && !IsOnlyNullTested(invocation) => "Type.GetMethod",
             "InvokeMember" when InheritsFrom(method.ContainingType, symbols.Type)
                 && MayWriteAMember(invocation, symbols) => "Type.InvokeMember",
             "PopulateObjectMembers" when InheritsFrom(method.ContainingType, symbols.FormatterServices)
                 => "FormatterServices.PopulateObjectMembers",
             "Bind" when InheritsFrom(method.ContainingType, symbols.Expression) => "Expression.Bind",
             "Emit" when InheritsFrom(method.ContainingType, symbols.ILGenerator)
-                && StoredOpCode(invocation, symbols) is { } opCode => "ILGenerator.Emit(OpCodes." + opCode + ")",
+                && EmittedFieldStore(invocation, symbols) is { } emit => emit,
             _ when method.Name.EndsWith("Assign", StringComparison.Ordinal)
                 && InheritsFrom(method.ContainingType, symbols.Expression)
-                && AssignsToAMember(invocation, symbols) => "Expression." + method.Name,
+                && MayAssignToAMember(invocation, symbols) => "Expression." + method.Name,
             _ => null,
         };
     }
@@ -150,16 +169,22 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     private static INamedTypeSymbol? ValueSetterOwner(INamedTypeSymbol? type, ReflectionSymbols symbols) =>
         symbols.ValueSetterOwners.FirstOrDefault(owner => InheritsFrom(type, owner));
 
-    private static bool NamesASetter(IInvocationOperation invocation) =>
-        invocation.Arguments.FirstOrDefault()?.Value.ConstantValue is { HasValue: true, Value: string name }
-        && name.StartsWith(SetterPrefix, StringComparison.Ordinal);
+    private static bool MayNameASetter(IInvocationOperation? invocation) =>
+        invocation is null
+        || (invocation.Arguments.FirstOrDefault()?.Value.ConstantValue is { HasValue: true, Value: string name }
+            && name.StartsWith(SetterPrefix, StringComparison.Ordinal));
 
     /// <summary>
     /// Whether the <c>invokeAttr</c> flags may ask for a write. Flags with no constant value
     /// cannot be shown to be a read, so they count.
     /// </summary>
-    private static bool MayWriteAMember(IInvocationOperation invocation, ReflectionSymbols symbols)
+    private static bool MayWriteAMember(IInvocationOperation? invocation, ReflectionSymbols symbols)
     {
+        if (invocation is null)
+        {
+            return true;
+        }
+
         var flags = invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "invokeAttr");
         if (flags is null || symbols.BindingFlags is null)
         {
@@ -178,16 +203,41 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             .Any(field => (bits & Convert.ToInt64(field.ConstantValue, CultureInfo.InvariantCulture)) != 0);
     }
 
-    private static bool AssignsToAMember(IInvocationOperation invocation, ReflectionSymbols symbols) =>
-        invocation.Arguments.FirstOrDefault() is { } target
-        && InheritsFrom(WithoutConversions(target.Value).Type as INamedTypeSymbol, symbols.MemberExpression);
+    /// <summary>
+    /// Whether the assignment's target may be a <c>MemberExpression</c>: one statically, or one
+    /// held in a variable of a base type such as <c>Expression</c>.
+    /// </summary>
+    private static bool MayAssignToAMember(IInvocationOperation? invocation, ReflectionSymbols symbols)
+    {
+        if (invocation is null)
+        {
+            return true;
+        }
 
-    private static string? StoredOpCode(IInvocationOperation invocation, ReflectionSymbols symbols) =>
-        invocation.Arguments.FirstOrDefault()?.Value is IFieldReferenceOperation opCode
-        && SymbolEqualityComparer.Default.Equals(opCode.Field.ContainingType, symbols.OpCodes)
-        && FieldStoreOpCodes.Contains(opCode.Field.Name)
-            ? opCode.Field.Name
+        var target = invocation.Arguments.FirstOrDefault() is { } argument
+            ? WithoutConversions(argument.Value).Type as INamedTypeSymbol
             : null;
+        return target is not null
+            && (InheritsFrom(target, symbols.MemberExpression) || InheritsFrom(symbols.MemberExpression, target));
+    }
+
+    /// <summary>
+    /// The emit that stores a field, named with its opcode, or null when the opcode is known to
+    /// store none.
+    /// </summary>
+    private static string? EmittedFieldStore(IInvocationOperation? invocation, ReflectionSymbols symbols)
+    {
+        if (invocation is null)
+        {
+            return "ILGenerator.Emit";
+        }
+
+        return invocation.Arguments.FirstOrDefault()?.Value is IFieldReferenceOperation opCode
+            && SymbolEqualityComparer.Default.Equals(opCode.Field.ContainingType, symbols.OpCodes)
+            && FieldStoreOpCodes.Contains(opCode.Field.Name)
+                ? "ILGenerator.Emit(OpCodes." + opCode.Field.Name + ")"
+                : null;
+    }
 
     /// <summary>
     /// Whether an <c>[UnsafeAccessor]</c> reaches a field, or a method named as a property setter.
@@ -218,11 +268,18 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             .Name;
 
     /// <summary>
-    /// Whether a fetched setter is only tested for null, or handed to <c>Should()</c>: the shape
-    /// of a test that a property has no setter, which writes nothing.
+    /// Whether a fetched setter is only tested for null, by <c>is null</c>, <c>is not null</c>,
+    /// <c>== null</c>, <c>!= null</c> or a <c>Should().BeNull()</c> statement: the shape of a test
+    /// that a property has no setter, which writes nothing. Any form that keeps the setter, such
+    /// as <c>is { } setter</c> or <c>Should().Subject</c>, is not.
     /// </summary>
-    private static bool IsOnlyNullTested(IOperation fetch)
+    private static bool IsOnlyNullTested(IOperation? fetch)
     {
+        if (fetch is null)
+        {
+            return false;
+        }
+
         var parent = fetch.Parent;
         var child = fetch;
         while (parent is IConversionOperation { IsImplicit: true })
@@ -233,12 +290,25 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
         return parent switch
         {
-            IIsPatternOperation => true,
+            IIsPatternOperation test => IsNullPattern(test.Pattern),
             IBinaryOperation binary => IsNullComparison(binary, child),
-            IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Should" } } => true,
+            IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Should" } should } =>
+                IsNullAssertionStatement(should),
             _ => false,
         };
     }
+
+    private static bool IsNullPattern(IPatternOperation pattern) => pattern switch
+    {
+        IConstantPatternOperation constant => IsNullConstant(constant.Value),
+        INegatedPatternOperation negated => IsNullPattern(negated.Pattern),
+        _ => false,
+    };
+
+    private static bool IsNullAssertionStatement(IInvocationOperation should) =>
+        should.Parent is IInvocationOperation { TargetMethod.Name: "BeNull" or "NotBeNull" } assertion
+        && ReferenceEquals(assertion.Instance, should)
+        && assertion.Parent is IExpressionStatementOperation;
 
     private static bool IsNullComparison(IBinaryOperation binary, IOperation operand)
     {
@@ -248,8 +318,11 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         }
 
         var other = ReferenceEquals(binary.LeftOperand, operand) ? binary.RightOperand : binary.LeftOperand;
-        return WithoutConversions(other).ConstantValue is { HasValue: true, Value: null };
+        return IsNullConstant(other);
     }
+
+    private static bool IsNullConstant(IOperation operation) =>
+        WithoutConversions(operation).ConstantValue is { HasValue: true, Value: null };
 
     private static IOperation WithoutConversions(IOperation operation)
     {

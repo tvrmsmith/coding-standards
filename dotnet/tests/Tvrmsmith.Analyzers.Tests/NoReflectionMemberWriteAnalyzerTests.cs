@@ -71,6 +71,48 @@ public class NoReflectionMemberWriteAnalyzerTests
             "PropertyInfo.SetMethod");
 
     [Fact]
+    public Task FiresOnASetterCapturedByAPattern() =>
+        Fires(
+            """
+            if ({|#0:typeof(Order).GetProperty("Id")!.SetMethod|} is { } setter)
+                    {
+                        setter.Invoke(order, new object[] { 7 });
+                    }
+            """,
+            "PropertyInfo.SetMethod");
+
+    [Fact]
+    public Task FiresOnASetterTakenBackFromItsAssertion() =>
+        Verify.Fires(
+            """
+            public class OrderTests
+            {
+                public void Arrange(Order order) =>
+                    ((MethodInfo)({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}.Should().Subject!)).Invoke(order, new object[] { 7 });
+            }
+            """ + Assertions + Order,
+            Write("PropertyInfo.SetMethod"));
+
+    [Fact]
+    public Task FiresOnSetValueTakenAsADelegate() =>
+        Fires(
+            """
+            Action<object?, object?> set = {|#0:typeof(Order).GetProperty("Id")!.SetValue|};
+                    set(order, 7);
+            """,
+            "PropertyInfo.SetValue");
+
+    /// <summary>The name the delegate is called with is unknown where it is taken.</summary>
+    [Fact]
+    public Task FiresOnGetMethodTakenAsADelegate() =>
+        Fires(
+            """
+            Func<string, MethodInfo?> find = {|#0:typeof(Order).GetMethod|};
+                    find("set_Id")!.Invoke(order, new object[] { 7 });
+            """,
+            "Type.GetMethod");
+
+    [Fact]
     public Task FiresOnASetterFetchedWithGetSetMethodIntoALocal() =>
         Fires(
             """
@@ -119,6 +161,16 @@ public class NoReflectionMemberWriteAnalyzerTests
             """
             var target = Expression.Parameter(typeof(Order));
                     var assign = {|#0:Expression.Assign(Expression.Property(target, "Id"), Expression.Constant(7))|};
+            """,
+            "Expression.Assign");
+
+    [Fact]
+    public Task FiresOnAnExpressionTreeAssigningAPropertyHeldAsAnExpression() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    Expression member = Expression.Property(target, "Id");
+                    var assign = {|#0:Expression.Assign(member, Expression.Constant(7))|};
             """,
             "Expression.Assign");
 
@@ -197,28 +249,42 @@ public class NoReflectionMemberWriteAnalyzerTests
             """
             var property = typeof(Order).GetProperty("Id")!;
                     var readOnly = property.SetMethod is null;
+                    var hasSetter = property.SetMethod is not null;
                     var noPublicSetter = property.GetSetMethod() == null;
                     var noSetterMethod = null == typeof(Order).GetMethod("set_Id");
                     var writable = property.CanWrite;
             """);
 
     [Fact]
-    public Task SilentOnAFetchedSetterHandedToShould() =>
+    public Task SilentOnANullAssertionOfAFetchedSetter() =>
         Verify.Silent(
             """
             public class OrderTests
             {
                 public void Arrange()
                 {
-                    typeof(Order).GetProperty("Id")!.SetMethod.Should();
+                    typeof(Order).GetProperty("Id")!.SetMethod.Should().BeNull();
+                    typeof(Order).GetProperty("Id")!.GetSetMethod(true).Should().NotBeNull();
                 }
             }
+            """ + Assertions + Order);
 
-            public static class ShouldExtensions
-            {
-                public static object? Should(this object? subject) => subject;
-            }
-            """ + Order);
+    private const string Assertions = """
+
+        public static class ShouldExtensions
+        {
+            public static ObjectAssertions Should(this object? subject) => new(subject);
+        }
+
+        public sealed class ObjectAssertions(object? subject)
+        {
+            public object? Subject { get; } = subject;
+
+            public ObjectAssertions BeNull() => this;
+
+            public ObjectAssertions NotBeNull() => this;
+        }
+        """;
 
     [Fact]
     public Task SilentOnFetchingAMethodThatIsNotASetter() =>
