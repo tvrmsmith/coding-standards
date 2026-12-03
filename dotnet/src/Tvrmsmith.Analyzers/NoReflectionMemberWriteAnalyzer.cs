@@ -175,11 +175,12 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     private static bool MayNameASetter(IInvocationOperation? invocation) =>
         invocation is null
         || (invocation.Arguments.FirstOrDefault()?.Value.ConstantValue is { HasValue: true, Value: string name }
-            && name.StartsWith(SetterPrefix, StringComparison.Ordinal));
+            && name.StartsWith(SetterPrefix, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Whether an <c>Expression.Call</c> overload that finds its method by name may name a property
-    /// setter. A name with no constant value cannot be shown not to, so it counts.
+    /// setter. A name with no constant value cannot be shown not to, so it counts. The match ignores
+    /// case because <c>Expression.Call</c> finds its method by name that way.
     /// </summary>
     private static bool MayCallASetterByName(IMethodSymbol method, IInvocationOperation? invocation)
     {
@@ -191,7 +192,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
         return invocation is null
             || Argument(invocation, methodName.Ordinal)?.ConstantValue is not { HasValue: true, Value: string name }
-            || name.StartsWith(SetterPrefix, StringComparison.Ordinal);
+            || name.StartsWith(SetterPrefix, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -307,7 +308,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Whether an <c>[UnsafeAccessor]</c> reaches a field, or a method named as a property setter.
-    /// The method's own name stands in when the attribute sets no <c>Name</c>.
+    /// The method's own name stands in when the attribute sets no <c>Name</c>. The match keeps case
+    /// because the runtime binds an accessor's name exactly.
     /// </summary>
     private static bool AccessorWritesAMember(IMethodSymbol method, AttributeData attribute)
     {

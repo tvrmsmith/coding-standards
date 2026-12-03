@@ -128,6 +128,12 @@ public class NoReflectionMemberWriteAnalyzerTests
             "Type.GetMethod");
 
     [Fact]
+    public Task FiresOnASetterFetchedByItsMethodNameInAnotherCase() =>
+        Fires(
+            """{|#0:typeof(Order).GetMethod("SET_Id", BindingFlags.IgnoreCase | BindingFlags.NonPublic | BindingFlags.Instance)|}!.Invoke(order, new object[] { 7 });""",
+            "Type.GetMethod");
+
+    [Fact]
     public Task FiresOnInvokeMemberWithSetProperty() =>
         Fires(
             """{|#0:typeof(Order).InvokeMember("Id", BindingFlags.SetProperty | BindingFlags.Instance | BindingFlags.NonPublic, null, order, new object[] { 7 })|};""",
@@ -241,6 +247,15 @@ public class NoReflectionMemberWriteAnalyzerTests
             "Expression.Call");
 
     [Fact]
+    public Task FiresOnAnExpressionTreeCallingASetterByNameInAnotherCase() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var call = {|#0:Expression.Call(target, "SET_Id", null, Expression.Constant(7))|};
+            """,
+            "Expression.Call");
+
+    [Fact]
     public Task FiresOnAnExpressionTreeCallingAMethodNameItCannotRead() =>
         Fires(
             """
@@ -336,6 +351,18 @@ public class NoReflectionMemberWriteAnalyzerTests
             }
             """ + Order,
             Write("UnsafeAccessor"));
+
+    /// <summary>The runtime binds an accessor's name exactly, so this one finds no setter.</summary>
+    [Fact]
+    public Task SilentOnAnUnsafeAccessorWhoseNameDiffersFromTheSetterInCase() =>
+        Verify.Silent(
+            """
+            public static class OrderAccess
+            {
+                [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "SET_Id")]
+                public static extern void SetId(Order order, int id);
+            }
+            """ + Order);
 
     [Fact]
     public Task FiresOnAnUnsafeAccessorNamedAfterTheSetterItCalls() =>
