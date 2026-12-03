@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Tvrmsmith.Analyzers;
+
+/// <summary>
+/// TVRM0009 <c>no-assertion-in-loop</c>. An assertion that runs once per iteration of a loop in a
+/// test method stops at the first failing case and hides the rest.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Written against the concept rather than one syntax. A loop is <c>for</c>, <c>foreach</c>
+/// (<c>await foreach</c> and deconstructing <c>foreach</c> included), <c>while</c>, <c>do</c>, and
+/// a delegate passed to a method named in <see cref="ForEachMethodNames"/>, whether a lambda, an
+/// anonymous method or a local function's method group. An assertion inside a local function
+/// counts wherever the test method calls or passes that local function, so moving the loop body
+/// into one does not hide it.
+/// </para>
+/// <para>
+/// An assertion is a root <c>.Should()</c> (the shape <see cref="AssertionSyntax"/> recognises
+/// across AwesomeAssertions, FluentAssertions and bespoke extensions) or a static call on an
+/// <c>*Assert</c> type of a framework in <see cref="ClassicAssertNamespaces"/>, the libraries
+/// FAA0002 to FAA0004 recognise.
+/// </para>
+/// <para>
+/// The exemption is an <c>AssertionScope</c> that encloses every loop the assertion runs in, so
+/// every iteration's failure is collected before any is thrown. A scope opened inside the loop
+/// body is not exempt: it throws at the end of the first failing iteration and hides the rest
+/// just the same.
+/// </para>
+/// <para>
+/// The scope is decided by three lists, <see cref="TestAttributeNames"/>,
+/// <see cref="ForEachMethodNames"/> and <see cref="ClassicAssertNamespaces"/>, so tightening the
+/// rule after measurement is an edit to one of them.
+/// </para>
+/// </remarks>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
+{
+    /// <summary>
+    /// A method is a test method when one of its attributes is, or derives from, one of these.
+    /// Matched by name so every version of each framework reads the same way, and by base type so
+    /// xUnit's <c>Theory</c>, MSTest's <c>DataTestMethod</c> and custom attributes such as
+    /// <c>SkippableFact</c> count with the attribute they extend.
+    /// </summary>
+    private static readonly ImmutableHashSet<string> TestAttributeNames = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "FactAttribute",
+        "TheoryAttribute",
+        "TestAttribute",
+        "TestCaseAttribute",
+        "TestCaseSourceAttribute",
+        "TestMethodAttribute");
+
+    /// <summary>Methods that run a delegate once per element: <c>List&lt;T&gt;.ForEach</c>,
+    /// <c>Array.ForEach</c>, <c>Parallel.ForEach</c>, <c>Parallel.ForEachAsync</c> and their
+    /// look-alikes.</summary>
+    private static readonly ImmutableHashSet<string> ForEachMethodNames = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "ForEach",
+        "ForEachAsync");
+
+    /// <summary>The namespaces whose static <c>*Assert</c> types are assertions: xUnit, NUnit
+    /// (with its legacy classic asserts) and MSTest.</summary>
+    private static readonly ImmutableHashSet<string> ClassicAssertNamespaces = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "Xunit",
+        "NUnit.Framework",
+        "NUnit.Framework.Legacy",
+        "Microsoft.VisualStudio.TestTools.UnitTesting");
+
+    private const string AssertTypeSuffix = "Assert";
+
+    private enum LoopState
+    {
+        NotInLoop,
+        Unscoped,
+        Scoped,
+    }
+
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
+        ImmutableArray.Create(Descriptors.NoAssertionInLoop);
+
+    /// <inheritdoc />
+    public override void Initialize(AnalysisContext context)
+    {
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.EnableConcurrentExecution();
+        context.RegisterSyntaxNodeAction(AnalyzeMethod, SyntaxKind.MethodDeclaration);
+    }
+
+    private static void AnalyzeMethod(SyntaxNodeAnalysisContext context)
+    {
+        var method = (MethodDeclarationSyntax)context.Node;
+        if (method.AttributeLists.Count == 0
+            || !IsTestMethod(method, context.SemanticModel, context.CancellationToken))
+        {
+            return;
+        }
+
+        var walk = new Walk(method, context.SemanticModel, context.CancellationToken);
+        var reported = new List<TextSpan>();
+
+        foreach (var invocation in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (!IsAssertion(invocation, context.SemanticModel, context.CancellationToken))
+            {
+                continue;
+            }
+
+            var assertion = WholeAssertion(invocation);
+            if (reported.Exists(span => span.Contains(assertion.Span))
+                || !RunsInUnscopedLoop(assertion, LoopState.NotInLoop, walk))
+            {
+                continue;
+            }
+
+            reported.Add(assertion.Span);
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.NoAssertionInLoop, assertion.GetLocation()));
+        }
+    }
+
+    private static bool IsTestMethod(
+        MethodDeclarationSyntax method,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        if (semanticModel.GetDeclaredSymbol(method, cancellationToken) is not { } symbol)
+        {
+            return false;
+        }
+
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            for (var type = attribute.AttributeClass; type is not null; type = type.BaseType)
+            {
+                if (TestAttributeNames.Contains(type.Name))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsAssertion(
+        InvocationExpressionSyntax invocation,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken) =>
+        invocation.IsShouldInvocation(semanticModel, cancellationToken)
+            ? IsRootShould(invocation, semanticModel, cancellationToken)
+            : IsClassicAssertion(invocation, semanticModel, cancellationToken);
+
+    /// <summary>
+    /// The leftmost <c>.Should()</c> of a chain, so <c>.Which.Should()</c> further along is not
+    /// counted as a second assertion.
+    /// </summary>
+    private static bool IsRootShould(
+        InvocationExpressionSyntax should,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        foreach (var node in AssertionSyntax.WalkReceiverSpine(should.ShouldReceiver()))
+        {
+            if (node is InvocationExpressionSyntax earlier
+                && earlier.IsShouldInvocation(semanticModel, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsClassicAssertion(
+        InvocationExpressionSyntax invocation,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken) =>
+        invocation.Expression is MemberAccessExpressionSyntax
+        && semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol
+        {
+            IsStatic: true,
+            ContainingType: { } type,
+        }
+        && type.Name.EndsWith(AssertTypeSuffix, StringComparison.Ordinal)
+        && ClassicAssertNamespaces.Contains(type.ContainingNamespace.ToDisplayString());
+
+    /// <summary>
+    /// The whole assertion expression an entry point belongs to: <c>x.Should()</c> grows into
+    /// <c>await x.Should().ContainSingle().Which.Should().Be(1)</c>. An assertion nested in
+    /// another's arguments then reports once, as part of the outer one.
+    /// </summary>
+    private static ExpressionSyntax WholeAssertion(InvocationExpressionSyntax entry)
+    {
+        ExpressionSyntax current = entry;
+
+        while (true)
+        {
+            switch (current.Parent)
+            {
+                case MemberAccessExpressionSyntax memberAccess when memberAccess.Expression == current:
+                    current = memberAccess;
+                    continue;
+                case InvocationExpressionSyntax invocation when invocation.Expression == current:
+                    current = invocation;
+                    continue;
+                case AwaitExpressionSyntax await:
+                    current = await;
+                    continue;
+                default:
+                    return current;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Walks out from <paramref name="start"/> to the test method, and answers whether it runs in
+    /// a loop no <c>AssertionScope</c> encloses.
+    /// </summary>
+    /// <remarks>
+    /// A local function is left through each place the test method names it, carrying the state
+    /// reached so far, so the loop that matters is the one around the call.
+    /// </remarks>
+    private static bool RunsInUnscopedLoop(SyntaxNode start, LoopState state, Walk walk)
+    {
+        var child = start;
+
+        for (var node = start.Parent; node is not null && node != walk.Method; child = node, node = node.Parent)
+        {
+            if (RepeatsEachIteration(node, child))
+            {
+                state = LoopState.Unscoped;
+            }
+            else if (state == LoopState.Unscoped
+                && node.OpensAssertionScope(walk.SemanticModel, walk.CancellationToken))
+            {
+                state = LoopState.Scoped;
+            }
+            else if (node is LocalFunctionStatementSyntax localFunction)
+            {
+                return AnyCallSiteRunsInUnscopedLoop(localFunction, state, walk);
+            }
+        }
+
+        return state == LoopState.Unscoped;
+    }
+
+    /// <summary>
+    /// Is <paramref name="child"/> a part of <paramref name="node"/> that runs once per iteration?
+    /// A <c>foreach</c> collection or a <c>for</c> initializer runs once, so neither counts.
+    /// </summary>
+    private static bool RepeatsEachIteration(SyntaxNode node, SyntaxNode child) =>
+        node switch
+        {
+            CommonForEachStatementSyntax forEach => child == forEach.Statement,
+            ForStatementSyntax forStatement =>
+                child != forStatement.Declaration && !forStatement.Initializers.Contains(child),
+            WhileStatementSyntax or DoStatementSyntax => true,
+            ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax invocation } } =>
+                IsForEachCall(invocation),
+            _ => false,
+        };
+
+    private static bool IsForEachCall(InvocationExpressionSyntax invocation)
+    {
+        var name = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
+            SimpleNameSyntax simpleName => simpleName,
+            _ => null,
+        };
+
+        return name is not null && ForEachMethodNames.Contains(name.Identifier.ValueText);
+    }
+
+    private static bool AnyCallSiteRunsInUnscopedLoop(
+        LocalFunctionStatementSyntax localFunction,
+        LoopState state,
+        Walk walk)
+    {
+        if (walk.SemanticModel.GetDeclaredSymbol(localFunction, walk.CancellationToken) is not { } symbol
+            || !walk.OnPath.Add(symbol))
+        {
+            return false;
+        }
+
+        try
+        {
+            var name = localFunction.Identifier.ValueText;
+
+            foreach (var reference in walk.Method.DescendantNodes().OfType<IdentifierNameSyntax>())
+            {
+                if (reference.Identifier.ValueText == name
+                    && SymbolEqualityComparer.Default.Equals(
+                        walk.SemanticModel.GetSymbolInfo(reference, walk.CancellationToken).Symbol,
+                        symbol)
+                    && RunsInUnscopedLoop(reference, state, walk))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            walk.OnPath.Remove(symbol);
+        }
+    }
+
+    /// <summary>The fixed inputs of one test method's walk, and the local functions it is inside.</summary>
+    private sealed class Walk
+    {
+        public Walk(MethodDeclarationSyntax method, SemanticModel semanticModel, CancellationToken cancellationToken)
+        {
+            Method = method;
+            SemanticModel = semanticModel;
+            CancellationToken = cancellationToken;
+        }
+
+        public MethodDeclarationSyntax Method { get; }
+
+        public SemanticModel SemanticModel { get; }
+
+        public CancellationToken CancellationToken { get; }
+
+        /// <summary>Guards recursion through a local function that calls itself.</summary>
+        public HashSet<ISymbol> OnPath { get; } = new(SymbolEqualityComparer.Default);
+    }
+}

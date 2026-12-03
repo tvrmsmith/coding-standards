@@ -84,6 +84,11 @@ dotnet_diagnostic.TVRM0005.severity = warning
 # is the TVRM0001 fix and stays silent.
 dotnet_diagnostic.TVRM0007.severity = warning
 
+# TVRM0009 no-assertion-in-loop. An assertion in a loop in a test method stops at the first failing
+# case and hides the rest. An AssertionScope around the whole loop is exempt. Warning like the rest,
+# which the pre-commit lint blocks on when the assertion touches a changed line.
+dotnet_diagnostic.TVRM0009.severity = warning
+
 ##
 ## Comment length — enforcement home for the "Comments" guideline in coding-standards/SKILL.md.
 ##

@@ -71,6 +71,16 @@ public class CustomRuleViolations
         page.Number.Should().Be(2); // the page number survives the round trip
     }
 
+    // TVRM0009 no-assertion-in-loop.
+    [Fact]
+    public void AssertedOncePerIteration()
+    {
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            number.Should().BePositive();
+        }
+    }
+
     // TVRM0007 no-anonymous-object-comparison.
     [Fact]
     public void UnrelatedValuesBundledIntoAnAnonymousSubject()

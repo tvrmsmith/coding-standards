@@ -203,4 +203,24 @@ internal static class Descriptors
             + "doc comments on declarations, ReSharper, Rider and Sonar suppression comments, and "
             + "generated code are exempt.",
         helpLinkUri: NoCommentsDocs);
+
+    /// <summary>TVRM0009 <c>no-assertion-in-loop</c>.</summary>
+    public static readonly DiagnosticDescriptor NoAssertionInLoop = new(
+        id: DiagnosticIds.NoAssertionInLoop,
+        title: "Do not assert inside a loop",
+        messageFormat:
+            "This assertion runs inside a loop, so the first failing case stops the test and hides "
+            + "the rest. Use a parameterised test with one case per row, or collect the results and "
+            + "assert once. An AssertionScope around the whole loop is exempt.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description:
+            "An assertion in a for, foreach, while or do loop, or in a delegate passed to ForEach, "
+            + "throws on the first failing case and never evaluates the others. A parameterised test "
+            + "reports every case on its own row, and one assertion over the collected results, such "
+            + "as BeEquivalentTo or AllSatisfy, names every mismatch together. An AssertionScope "
+            + "that encloses the loop collects every failure, so it is exempt; one opened inside "
+            + "the loop body is not.",
+        helpLinkUri: SkillReferences + "dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule");
 }
