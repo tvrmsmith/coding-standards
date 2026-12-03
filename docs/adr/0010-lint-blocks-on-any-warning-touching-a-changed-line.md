@@ -26,7 +26,8 @@ together, so identical reports count once.
 **Amended 2026-12-03.** A result whose rule carries the `NotConfigurable` tag in the run's rule
 metadata is kept despite an `inSource` suppression, and its report says a waiver is the only way to
 ask for an exception. The hook's diagnostics pass forces `RunAnalyzers` and
-`RunAnalyzersDuringBuild` on, so a project cannot switch every analyzer off. See
+`RunAnalyzersDuringBuild` on, and fails when a project takes either back or removes the analyzers
+or severities the hook injected, so a project cannot switch the analyzers off there. See
 [issue 197](https://github.com/tvrmsmith/coding-standards/issues/197).
 
 An entry meaning the analysis never ran blocks whatever the diff says: C# `AD0001`, `CS8032`,

@@ -92,8 +92,9 @@
 
     A rule tagged NotConfigurable ignores the config's severity lines, so it scopes itself through
     ChangedFileScope instead, which reads the property below through CompilerVisibleProperty and
-    the marks the script writes. The pre-commit hook passes the property as a global false, so
-    marks written by hand in a target repo cannot silence such a rule there.
+    the marks the script writes. The pre-commit hook passes the property as a global false and
+    fails its build when a project takes it back, so marks written by hand in a target repo cannot
+    silence such a rule there.
   -->
   <PropertyGroup>
     <TvrmsmithAnalyzersScopeToChanged Condition="'$(TvrmsmithAnalyzersScopeToChanged)' == ''">true</TvrmsmithAnalyzersScopeToChanged>

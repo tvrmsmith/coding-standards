@@ -44,7 +44,7 @@ dotnet_owns() {
 
 dotnet_lint() {
   local file proj member out build_status status=0 projects=()
-  local files=() prefix sarif sarifs=() found errorlog_props groups=$scratch/dotnet-owners
+  local files=() prefix sarif sarifs=() found pass_targets groups=$scratch/dotnet-owners
   local sarif_dir=$scratch/dotnet-sarif adopted
 
   # Whether this repo is adopted is a question the props file already answers: it carries one
@@ -121,8 +121,10 @@ dotnet_lint() {
 
   # The SARIF report name is MSBuild's to build, not this branch's: it has to expand
   # $(TargetFramework) once per inner build, and it has to escape the comma before the version
-  # suffix. errorlog.props carries both and says why; all pass 2 passes in is the prefix.
-  errorlog_props=$harness/errorlog.props
+  # suffix. errorlog.props carries both and says why; all pass 2 passes in is the prefix. Pass 2
+  # imports it through diagnostics-pass.targets, which also refuses a project that undoes what
+  # this pass forces.
+  pass_targets=$harness/diagnostics-pass.targets
 
   for proj in ${projects[@]+"${projects[@]}"}; do
     # Two passes, and both are needed for different reasons.
@@ -170,11 +172,13 @@ dotnet_lint() {
     # instead of a regex over English.
     #
     # RunAnalyzers and RunAnalyzersDuringBuild are forced on because a project setting either to
-    # false would silence every analyzer, leaving no finding to block and none to waive. A
-    # global property cannot be overridden from a project file, so that route is closed here.
+    # false would silence every analyzer, leaving no finding to block and none to waive. A project
+    # can still take a global property back with TreatAsLocalProperty, or remove the injected
+    # analyzers from its body; diagnostics-pass.targets fails the build on either, and that
+    # failure is reported below like any other.
     prefix=$sarif_dir/$(echo "$proj" | tr '/' '_')
     out=$(CustomAfterMicrosoftCommonProps="$analyzer_props" \
-      CustomAfterMicrosoftCommonTargets="$errorlog_props" \
+      CustomAfterMicrosoftCommonTargets="$pass_targets" \
       dotnet build "$proj" --no-incremental -p:BuildProjectReferences=false \
         -p:TvrmsmithAnalyzersEnabled=true -p:TvrmsmithAnalyzersScopeToChanged=false \
         -p:RunAnalyzers=true -p:RunAnalyzersDuringBuild=true \

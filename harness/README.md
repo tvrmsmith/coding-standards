@@ -48,7 +48,8 @@ plugins `base.js` imports.
 | `linters/common.sh` | What every branch shares: argument parsing, repo resolution with the registry key from `lint-changed registry-key`, the changed set from `lint-changed changed-paths`, the scratch directory, `owner_groups`, which asks `lint-changed owners` for the build unit owning each changed file, `adoption`, which asks `lint-changed adopted` whether a registry names the repo, the ancestor walk `ts.sh` uses to find a package's installed ESLint, `lint_changed_bin`, which builds the filter once per run and memoises the path to a file, `add_reports`, the call every branch ends on to hand its reports up, `report_count`, which counts the reports handed up so far so the dispatcher can tell which branches ran, `run_filter`, the one `lint-changed` call that reads them, `spend_waivers`, `log_run`, which appends the run log through `lint-changed log-run`, and `rank_status`, the one place the ADR 0010 exit convention is folded. |
 | `linters/ts.sh` | Lints the changed JavaScript and TypeScript, each file through its own package's ESLint binary, to a JSON report, then hands every report up to the dispatcher's one `lint-changed` run, which blocks the commit on any finding touching a changed line. |
 | `linters/dotnet.sh` | The C# counterpart: builds the projects owning the changed `.cs` to SARIF, then hands every report up to the dispatcher's one `lint-changed` run, which blocks the commit on any finding touching a changed line. A directory holding several `.csproj` builds every one, since each compiles every `.cs` below it. |
-| `errorlog.props` | Sets `ErrorLog` for that build, imported through `CustomAfterMicrosoftCommonTargets`. MSBuild owns the report name because it has to expand `$(TargetFramework)` per inner build and escape the comma before the version suffix; the branch passes only the prefix. |
+| `diagnostics-pass.targets` | Imported into the C# diagnostics build through `CustomAfterMicrosoftCommonTargets`, so after the project body. Imports `errorlog.props`, and fails the build when the project has undone what the pass forces: analyzers skipped, changed-files scoping on, or an injected analyzer or severity file removed. |
+| `errorlog.props` | Sets `ErrorLog` for that build, imported through `diagnostics-pass.targets`. MSBuild owns the report name because it has to expand `$(TargetFramework)` per inner build and escape the comma before the version suffix; the branch passes only the prefix. |
 | `linters/go.sh` | The Go counterpart: runs the personal golangci-lint binary over the packages owning the changed `.go` to a JSON report per module, then hands every report up to the dispatcher's one `lint-changed` run, which blocks the commit on any finding touching a changed line. |
 | `hooks/pre-commit` | Template for the installed hook. The enforcement gate. One template, one `lint-changed.sh --staged` call, whatever the repo is adopted for. |
 | `write-vscode-settings.mjs` | The editor half — points the extension at `eslint-layer.js`, so typing sees what committing sees. TypeScript only. |
@@ -244,7 +245,10 @@ dropped before scoping. `ErrorLog` reports those where the console never printed
 repo's decision stands. The exception is a rule whose descriptor carries the `NotConfigurable` tag:
 it is kept, and the report says a waiver is the only way to ask for an exception. The diagnostics
 build also passes `RunAnalyzers` and `RunAnalyzersDuringBuild` as `true`, so a project that turns
-its analyzers off still reports to the hook.
+its analyzers off still reports to the hook. A project can take a global property back with
+`TreatAsLocalProperty`, or remove the injected analyzers from its body, so `diagnostics-pass.targets`
+fails that build when the analyzers would be skipped, scoping is back on, or an injected analyzer
+or severity file is missing, and the commit is refused.
 
 Compile errors still block, as on the TypeScript side.
 

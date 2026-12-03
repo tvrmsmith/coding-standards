@@ -249,6 +249,62 @@ describe('lint-changed.sh --only dotnet', () => {
     }
   })
 
+  // TreatAsLocalProperty lets a project assign the properties the hook passes globally, so forcing
+  // them is not enough on its own: the diagnostics build has to refuse rather than report clean.
+  test('a project that takes RunAnalyzers back with TreatAsLocalProperty stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="RunAnalyzers">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <RunAnalyzers>false</RunAnalyzers>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'analyzers off, locally')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo { public void M() { try { } catch (System.Exception e) { throw e; } } }\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /TVRMHOOK1/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // The analyzer props inject their items before the project body, so the body can remove them.
+  // The injected set here is a stand-in: the project removes it before csc could load it, and
+  // the guard compares by path, not by what the files hold.
+  test('a project that removes the injected analyzers and severities stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      const injected = join(f.root, 'injected')
+      mkdirSync(injected)
+      writeFileSync(join(injected, 'Injected.Analyzers.dll'), '')
+      writeFileSync(join(injected, 'Injected.globalconfig'), 'is_global = true\n')
+      f.localProps = join(injected, 'Injected.props')
+      writeFileSync(
+        f.localProps,
+        '<Project>\n  <ItemGroup>\n    <Analyzer Include="$(MSBuildThisFileDirectory)Injected.Analyzers.dll" />\n    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)Injected.globalconfig" />\n  </ItemGroup>\n</Project>\n',
+      )
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>\n  <ItemGroup>\n    <Analyzer Remove="@(Analyzer)" />\n    <EditorConfigFiles Remove="@(EditorConfigFiles)" />\n  </ItemGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'injection removed')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public void M() { int x = 1; } }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /TVRMHOOK3.*Injected\.Analyzers\.dll/)
+      assert.match(stderr, /TVRMHOOK3.*Injected\.globalconfig/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
   // The staged content and the working-tree content of the same file disagree. MSBuild compiles
   // disk and the commit carries the index, so intent decision 3 refuses the commit rather than
   // reporting on code it does not contain. The file is on disk here, so the build set is not

@@ -354,9 +354,10 @@ may already configure them.
 | `NoWarn`, a rule set | the tag |
 | `#pragma warning disable` | the tag: no suppression is recorded |
 | `[SuppressMessage]`, member or assembly level, `GlobalSuppressions.cs` | `lint-changed` keeps an `inSource` suppressed result of a tagged rule |
-| `RunAnalyzers=false`, `RunAnalyzersDuringBuild=false` | the hook's diagnostics build passes both as global `true` |
+| `RunAnalyzers=false`, `RunAnalyzersDuringBuild=false` | the hook's diagnostics build passes both as global `true`, and `harness/diagnostics-pass.targets` fails that build when a project takes them back with `TreatAsLocalProperty` or sets `IsImplicitlyTriggeredBuild` |
 | `TreatWarningsAsErrors`, `WarningsNotAsErrors` | already harmless: the hook blocks on a warning |
 | removing the package reference | already harmless: the hook injects the DLL itself |
+| `<Analyzer Remove>` or `<EditorConfigFiles Remove>` of what the hook injected | `harness/diagnostics-pass.targets` fails the hook's diagnostics build |
 | `BannedSymbols.txt` | not a route: only RS0030 reads it, and no Tvrmsmith rule reads AdditionalFiles |
 
 When one of these rules reaches the hook, `lint-changed` says a waiver is the only way to ask for
@@ -365,7 +366,8 @@ an exception before it prints the waive command.
 The tag also makes the rule ignore the `none` lines changed-files scoping writes, so the scope
 script marks the build and each changed file, and `ChangedFileScope.Reports` reads those marks
 through `TvrmsmithAnalyzersScopeToChanged`, a `CompilerVisibleProperty`. The hook passes that
-property as a global `false`, so a mark written by hand silences nothing there.
+property as a global `false`, and `harness/diagnostics-pass.targets` fails that build when a
+project takes it back with `TreatAsLocalProperty`, so a mark written by hand silences nothing there.
 
 The descriptor stays a `Warning`, for the reasons on `Descriptors`: the tag also keeps
 `TreatWarningsAsErrors` from raising it, and `lint-changed` does the blocking.
