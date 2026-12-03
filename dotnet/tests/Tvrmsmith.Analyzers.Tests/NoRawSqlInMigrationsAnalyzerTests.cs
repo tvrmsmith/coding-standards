@@ -158,6 +158,24 @@ public class NoRawSqlInMigrationsAnalyzerTests
             """);
 
     [Fact]
+    public Task FiresOnASqlOperationConstructedLateBoundThroughDynamic() =>
+        Run("""
+            public class TriggerOperation : SqlOperation
+            {
+                public TriggerOperation(string sql) => Sql = sql;
+            }
+
+            public class LateBoundConstruction : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder)
+                {
+                    object statement = "CREATE TRIGGER t AFTER INSERT ON Orders BEGIN SELECT 1; END";
+                    migrationBuilder.Operations.Add([|new TriggerOperation((dynamic)statement)|]);
+                }
+            }
+            """);
+
+    [Fact]
     public Task FiresOnAnOverrideOfSqlAndOnTheBaseCallInsideIt() =>
         Run("""
             public class LoggingMigrationBuilder : MigrationBuilder
