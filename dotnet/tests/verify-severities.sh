@@ -41,9 +41,18 @@ xunit_version="$(sed -n 's/.*<XunitVersion>\(.*\)<\/XunitVersion>.*/\1/p' \
   "$dotnet_root/Directory.Build.props")"
 [ -n "$xunit_version" ] || fail "could not read XunitVersion from Directory.Build.props"
 
+# The hook's diagnostics guard expects every DLL and globalconfig staged here to be injected, so
+# one an older layout left behind would refuse every commit. Staging has to clear it.
+mkdir -p "$artifacts"
+touch "$artifacts/Stale.Analyzers.dll" "$artifacts/Stale.globalconfig"
+
 echo "==> Building Tvrmsmith.Analyzers"
 dotnet build "$dotnet_root/src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj" \
   -c Release --nologo -v quiet
+
+for f in Stale.Analyzers.dll Stale.globalconfig; do
+  [ ! -e "$artifacts/$f" ] || fail "staging left $f in $artifacts; the hook's guard would refuse every commit"
+done
 
 for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll \
          Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Analyzers.Local.props \
