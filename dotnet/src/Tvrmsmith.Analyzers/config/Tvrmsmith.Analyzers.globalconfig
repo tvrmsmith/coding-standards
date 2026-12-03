@@ -110,11 +110,17 @@ tvrmsmith_comment_block_max_lines = 10
 # the rest, which the pre-commit lint still blocks on when the comment touches a changed line.
 dotnet_diagnostic.TVRM0008.severity = warning
 
-# TVRM0009 no-subtype-branching: a test of which subtype a value is, against a hierarchy declared
+# TVRM0009 no-reflection-member-write: any reflection-based write to a property or field. It only
+# fires in a compilation TestProjectRecognition accepts as a test project, a test framework
+# reference or a test-named assembly segment. Warning like the rest, which the pre-commit lint
+# still blocks on when the write touches a changed line.
+dotnet_diagnostic.TVRM0009.severity = warning
+
+# TVRM0010 no-subtype-branching: a test of which subtype a value is, against a hierarchy declared
 # in the compiling assembly whose base is a class that is not a record, or from inside the
 # hierarchy itself. The behavior belongs on the base as a virtual or abstract member. Warning like
 # the rest, which the pre-commit lint blocks on when the test touches a changed line.
-dotnet_diagnostic.TVRM0009.severity = warning
+dotnet_diagnostic.TVRM0010.severity = warning
 
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #

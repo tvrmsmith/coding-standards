@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace Tvrmsmith.Analyzers;
 
 /// <summary>
-/// Decides which subtype tests <c>TVRM0009</c> reports, once for every syntactic form the
+/// Decides which subtype tests <c>TVRM0010</c> reports, once for every syntactic form the
 /// analyzer recognises.
 /// </summary>
 /// <remarks>

@@ -136,13 +136,17 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
    itself, that a comment often justifies a workaround, and that what another agent needs to know
    belongs in a test. Core ESLint has only slices of it: `no-inline-comments` reaches trailing
    comments and `no-warning-comments` reaches TODO markers.
-9. `no-subtype-branching`, Roslyn only (`TVRM0009`). Catches code that branches on which subtype a
-   value is, through any of C#'s subtype tests, when the hierarchy is a class hierarchy declared
-   in the same assembly, or a record base tests its own subtypes. The behavior belongs on the base
-   as a virtual or abstract member. Record outcome unions interpreted by their callers, interface
-   probes and bases from other assemblies are out of scope; `dotnet/README.md` records why.
+9. `no-reflection-member-write`, Roslyn only (`TVRM0009`). Catches any reflection-based write to
+   a property or field, such as `PropertyInfo.SetValue` on an entity's `Id`, in a project
+   `dotnet/src/Tvrmsmith.Analyzers/TestProjectRecognition.cs` recognises as a test project. The
+   fix is to build the object through its real API or a test builder.
+10. `no-subtype-branching`, Roslyn only (`TVRM0010`). Catches code that branches on which subtype
+    a value is, through any of C#'s subtype tests, when the hierarchy is a class hierarchy declared
+    in the same assembly, or a record base tests its own subtypes. The behavior belongs on the base
+    as a virtual or abstract member. Record outcome unions interpreted by their callers, interface
+    probes and bases from other assemblies are out of scope; `dotnet/README.md` records why.
 
-Go needs three of the nine and no more. `testifylint` covers A2 and most of A5 on its own, which is
+Go needs three of the ten and no more. `testifylint` covers A2 and most of A5 on its own, which is
 why the Go half has one hand-written assertion rule where C# needed six, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the

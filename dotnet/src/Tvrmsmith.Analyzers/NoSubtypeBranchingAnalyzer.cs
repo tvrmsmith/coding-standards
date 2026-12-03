@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Tvrmsmith.Analyzers;
 
 /// <summary>
-/// TVRM0009 <c>no-subtype-branching</c>: reports a test of which subtype a value is, when
+/// TVRM0010 <c>no-subtype-branching</c>: reports a test of which subtype a value is, when
 /// <see cref="SubtypeTestScope"/> puts the hierarchy in scope.
 /// </summary>
 /// <remarks>
