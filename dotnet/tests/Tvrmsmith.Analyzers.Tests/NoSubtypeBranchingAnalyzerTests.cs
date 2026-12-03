@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Tvrmsmith.Analyzers.Tests;
 
-/// <summary>TVRM0010 <c>no-subtype-branching</c>.</summary>
+/// <summary>TVRM0011 <c>no-subtype-branching</c>.</summary>
 /// <remarks>
 /// Every syntactic form fires against <c>Shape</c>, a class hierarchy, and stays silent against
 /// <c>Outcome</c>, a record union tested from outside it. Sources mark each expected report with

@@ -1,8 +1,9 @@
 <Project>
 
   <ItemGroup>
-    <!-- Mirrors a consuming repo: AwesomeAssertions pinned, and no analyzer package. -->
+    <!-- Mirrors a consuming repo: AwesomeAssertions and EF Core pinned, and no analyzer package. -->
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.11" />
     <PackageVersion Include="xunit" Version="2.9.3" />
   </ItemGroup>
 

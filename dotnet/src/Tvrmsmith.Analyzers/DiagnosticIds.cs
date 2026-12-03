@@ -61,8 +61,14 @@ public static class DiagnosticIds
     public const string NoReflectionMemberWrite = "TVRM0009";
 
     /// <summary>
+    /// <c>no-raw-sql-in-migrations</c>. Raw SQL handed to an EF Core migration: a call to
+    /// <c>MigrationBuilder.Sql</c>, a reference to it, or a <c>SqlOperation</c> built by hand.
+    /// </summary>
+    public const string NoRawSqlInMigrations = "TVRM0010";
+
+    /// <summary>
     /// <c>no-subtype-branching</c>. A test of which subtype a value is, against a class hierarchy
     /// declared in the compiling assembly, where the varying behavior belongs on the base.
     /// </summary>
-    public const string NoSubtypeBranching = "TVRM0010";
+    public const string NoSubtypeBranching = "TVRM0011";
 }

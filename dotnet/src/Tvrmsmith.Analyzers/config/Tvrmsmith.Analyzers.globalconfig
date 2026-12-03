@@ -116,7 +116,11 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # still blocks on when the write touches a changed line.
 dotnet_diagnostic.TVRM0009.severity = warning
 
-# TVRM0010 no-subtype-branching: a test of which subtype a value is, against a hierarchy declared
+# TVRM0010 no-raw-sql-in-migrations: raw SQL handed to an EF Core migration, through
+# MigrationBuilder.Sql or a hand-built SqlOperation. A legitimate use, such as a row-level security
+# policy or a data backfill, carries a waiver of its own. Warning like the rest, which the
+# pre-commit lint blocks on when the SQL touches a changed line.
+# TVRM0011 no-subtype-branching: a test of which subtype a value is, against a hierarchy declared
 # in the compiling assembly whose base is a class that is not a record, or from inside the
 # hierarchy itself. The behavior belongs on the base as a virtual or abstract member. Warning like
 # the rest, which the pre-commit lint blocks on when the test touches a changed line.
