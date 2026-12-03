@@ -196,6 +196,61 @@ public class NoReflectionMemberWriteAnalyzerTests
             Write("Expression.Assign"));
 
     [Fact]
+    public Task FiresOnAnExpressionTreeAssigningAnIndexer() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var assign = {|#0:Expression.Assign(Expression.Property(target, "Item", Expression.Constant(0)), Expression.Constant(7))|};
+            """,
+            "Expression.Assign");
+
+    [Fact]
+    public Task FiresOnAnExpressionTreeAssignmentToATargetConvertedByItsOwnOperator() =>
+        Verify.Fires(
+            """
+            public sealed class MemberOf
+            {
+                private readonly Expression _member;
+
+                public MemberOf(Expression member) => _member = member;
+
+                public static implicit operator Expression(MemberOf wrapper) => wrapper._member;
+            }
+
+            public class OrderTests
+            {
+                public BinaryExpression Arrange(MemberOf member) =>
+                    {|#0:Expression.Assign(member, Expression.Constant(7))|};
+            }
+            """ + Order,
+            Write("Expression.Assign"));
+
+    [Fact]
+    public Task FiresOnAnExpressionTreeCallingASetterByName() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var call = {|#0:Expression.Call(target, "set_Id", null, Expression.Constant(7))|};
+            """,
+            "Expression.Call");
+
+    [Fact]
+    public Task FiresOnAnExpressionTreeCallingAStaticSetterByName() =>
+        Fires(
+            """var call = {|#0:Expression.Call(typeof(Order), "set_Current", null, Expression.Constant(7))|};""",
+            "Expression.Call");
+
+    [Fact]
+    public Task FiresOnAnExpressionTreeCallingAMethodNameItCannotRead() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var name = flags.ToString();
+                    var call = {|#0:Expression.Call(target, name, null, Expression.Constant(7))|};
+            """,
+            "Expression.Call");
+
+    [Fact]
     public Task FiresOnACheckedCompoundAssignmentToAField() =>
         Fires(
             """
@@ -364,6 +419,14 @@ public class NoReflectionMemberWriteAnalyzerTests
             """
             var target = Expression.Parameter(typeof(Order));
                     var equal = Expression.MakeBinary(ExpressionType.Equal, Expression.Property(target, "Id"), Expression.Constant(7));
+            """);
+
+    [Fact]
+    public Task SilentOnAnExpressionTreeCallingAMethodByName() =>
+        Silent(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var call = Expression.Call(target, "Reset", null);
             """);
 
     [Fact]

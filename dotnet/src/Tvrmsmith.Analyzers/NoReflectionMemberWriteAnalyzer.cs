@@ -22,7 +22,7 @@ namespace Tvrmsmith.Analyzers;
 /// flag, or with flags it cannot read as a constant; <c>FormatterServices.PopulateObjectMembers</c>;
 /// an expression-tree assignment to a member, built by a factory such as <c>Expression.Assign</c>,
 /// <c>MakeBinary</c> or <c>MakeUnary</c> or by rewriting a node with <c>Update</c>, and
-/// <c>Expression.Bind</c>; <c>stfld</c> and <c>stsfld</c> emitted through <c>ILGenerator</c>; and
+/// <c>Expression.Bind</c>; a setter called by name through <c>Expression.Call</c>; <c>stfld</c> and <c>stsfld</c> emitted through <c>ILGenerator</c>; and
 /// an <c>[UnsafeAccessor]</c> to a field or a property setter.
 /// </para>
 /// <para>
@@ -122,6 +122,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             "PopulateObjectMembers" when InheritsFrom(method.ContainingType, symbols.FormatterServices)
                 => "FormatterServices.PopulateObjectMembers",
             "Bind" when InheritsFrom(method.ContainingType, symbols.Expression) => "Expression.Bind",
+            "Call" when InheritsFrom(method.ContainingType, symbols.Expression)
+                && MayCallASetterByName(method, invocation) => "Expression.Call",
             "Emit" when InheritsFrom(method.ContainingType, symbols.ILGenerator)
                 && EmittedFieldStore(invocation, symbols) is { } emit => emit,
             _ when InheritsFrom(method.ContainingType, symbols.Expression)
@@ -174,6 +176,23 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         invocation is null
         || (invocation.Arguments.FirstOrDefault()?.Value.ConstantValue is { HasValue: true, Value: string name }
             && name.StartsWith(SetterPrefix, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Whether an <c>Expression.Call</c> overload that finds its method by name may name a property
+    /// setter. A name with no constant value cannot be shown not to, so it counts.
+    /// </summary>
+    private static bool MayCallASetterByName(IMethodSymbol method, IInvocationOperation? invocation)
+    {
+        var methodName = method.Parameters.FirstOrDefault(parameter => parameter.Name == "methodName");
+        if (methodName is null)
+        {
+            return false;
+        }
+
+        return invocation is null
+            || Argument(invocation, methodName.Ordinal)?.ConstantValue is not { HasValue: true, Value: string name }
+            || name.StartsWith(SetterPrefix, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Whether the <c>invokeAttr</c> flags may ask for a write. Flags with no constant value
@@ -233,7 +252,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
         return (targetOrdinal == 0 || MayBeAnAssignmentNodeType(Argument(invocation, 0)))
             && Argument(invocation, targetOrdinal) is { } target
-            && MayBeAMemberExpression(WithoutConversions(target).Type, symbols);
+            && MayBeAMemberTarget(WithoutConversions(target).Type, symbols);
     }
 
     private static bool IsAssignmentName(string name) =>
@@ -249,17 +268,19 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         || IsAssignmentName(name);
 
     /// <summary>
-    /// Whether a value of <paramref name="type"/> may be a <c>MemberExpression</c>: one statically,
-    /// one held as a base type such as <c>Expression</c>, or a type parameter none of whose class
-    /// constraints rules it out.
+    /// Whether a value of <paramref name="type"/> may be a member or an indexer, a
+    /// <c>MemberExpression</c> or an <c>IndexExpression</c>: one statically, one held as a base type
+    /// such as <c>Expression</c>, or a type parameter none of whose class constraints rules it out.
+    /// An <c>IndexExpression</c> may also be an array element; it counts, since it cannot be told
+    /// apart from an indexer here.
     /// </summary>
-    private static bool MayBeAMemberExpression(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
+    private static bool MayBeAMemberTarget(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
     {
         ITypeParameterSymbol parameter => parameter.ConstraintTypes
             .Where(constraint => constraint.TypeKind != TypeKind.Interface)
-            .All(constraint => MayBeAMemberExpression(constraint, symbols)),
-        INamedTypeSymbol named =>
-            InheritsFrom(named, symbols.MemberExpression) || InheritsFrom(symbols.MemberExpression, named),
+            .All(constraint => MayBeAMemberTarget(constraint, symbols)),
+        INamedTypeSymbol named => symbols.MemberTargets.Any(
+            target => InheritsFrom(named, target) || InheritsFrom(target, named)),
         _ => false,
     };
 
@@ -371,9 +392,13 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     private static bool IsNullConstant(IOperation operation) =>
         WithoutConversions(operation).ConstantValue is { HasValue: true, Value: null };
 
+    /// <summary>
+    /// The operation under its implicit built-in conversions. A user-defined conversion is kept,
+    /// since its operator, not the operand, decides the value.
+    /// </summary>
     private static IOperation WithoutConversions(IOperation operation)
     {
-        while (operation is IConversionOperation { IsImplicit: true } conversion)
+        while (operation is IConversionOperation { IsImplicit: true, Conversion.IsUserDefined: false } conversion)
         {
             operation = conversion.Operand;
         }
@@ -413,7 +438,12 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             BindingFlags = compilation.GetTypeByMetadataName("System.Reflection.BindingFlags");
             FormatterServices = compilation.GetTypeByMetadataName("System.Runtime.Serialization.FormatterServices");
             Expression = compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression");
-            MemberExpression = compilation.GetTypeByMetadataName("System.Linq.Expressions.MemberExpression");
+            MemberTargets = ImmutableArray.CreateRange(
+                new[]
+                {
+                    compilation.GetTypeByMetadataName("System.Linq.Expressions.MemberExpression"),
+                    compilation.GetTypeByMetadataName("System.Linq.Expressions.IndexExpression"),
+                }.OfType<INamedTypeSymbol>());
             BinaryExpression = compilation.GetTypeByMetadataName("System.Linq.Expressions.BinaryExpression");
             UnaryExpression = compilation.GetTypeByMetadataName("System.Linq.Expressions.UnaryExpression");
             ILGenerator = compilation.GetTypeByMetadataName("System.Reflection.Emit.ILGenerator");
@@ -439,7 +469,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
         public INamedTypeSymbol? Expression { get; }
 
-        public INamedTypeSymbol? MemberExpression { get; }
+        public ImmutableArray<INamedTypeSymbol> MemberTargets { get; }
 
         public INamedTypeSymbol? BinaryExpression { get; }
 
