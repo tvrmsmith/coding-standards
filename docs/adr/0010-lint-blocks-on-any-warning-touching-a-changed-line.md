@@ -23,6 +23,12 @@ The warning set is everything the tool reports: every C# compiler and analyzer w
 carrying an `inSource` suppression is dropped. A finding is its rule, message and locations
 together, so identical reports count once.
 
+**Amended 2026-12-03.** A result whose rule carries the `NotConfigurable` tag in the run's rule
+metadata is kept despite an `inSource` suppression, and its report says a waiver is the only way to
+ask for an exception. The hook's diagnostics pass forces `RunAnalyzers` and
+`RunAnalyzersDuringBuild` on, so a project cannot switch every analyzer off. See
+[issue 197](https://github.com/tvrmsmith/coding-standards/issues/197).
+
 An entry meaning the analysis never ran blocks whatever the diff says: C# `AD0001`, `CS8032`,
 `CS8034` and `CS9057`, golangci-lint's `typecheck`, and a parser's `UNPARSED` fallback.
 
@@ -77,6 +83,11 @@ The section on waivers rejects in-source suppression as this tool's escape hatch
 over what a target repo already decided. The console path this replaced never saw a suppressed
 diagnostic, so honouring them keeps adoption invisible rather than making the C# half louder than
 the repo's own build.
+
+A rule tagged `NotConfigurable` is the exception. Its descriptor declares that a waiver is its only
+exception, and Roslyn already ignores every severity entry, `NoWarn`, rule set and `#pragma` for it.
+A `[SuppressMessage]` is the one in-source route the tag leaves open, so the target repo's in-source
+decision does not reach such a rule here either.
 
 Identity covers rule, message and locations because a project built for several target frameworks,
 or a file linked into two projects, reports the same warning more than once. Without it one line of

@@ -224,6 +224,31 @@ describe('lint-changed.sh --only dotnet', () => {
     }
   })
 
+  // RunAnalyzers=false in a project would silence every analyzer, so nothing would be left to
+  // block or waive. CA2200 is an SDK analyzer that warns by default, unlike CS0219, which the
+  // compiler reports with analyzers off, so it shows the hook forced them back on.
+  test('a project with RunAnalyzers=false still reports analyzer warnings on a staged line', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <RunAnalyzers>false</RunAnalyzers>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'analyzers off')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo { public void M() { try { } catch (System.Exception e) { throw e; } } }\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stdout, /CA2200/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
   // The staged content and the working-tree content of the same file disagree. MSBuild compiles
   // disk and the commit carries the index, so intent decision 3 refuses the commit rather than
   // reporting on code it does not contain. The file is on disk here, so the build set is not

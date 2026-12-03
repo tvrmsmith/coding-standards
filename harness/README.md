@@ -241,7 +241,10 @@ identity `CONTEXT.md` gives under Finding.
 
 A diagnostic the target repo already turned off with a `#pragma` or a `[SuppressMessage]` is
 dropped before scoping. `ErrorLog` reports those where the console never printed them, and that
-repo's decision stands.
+repo's decision stands. The exception is a rule whose descriptor carries the `NotConfigurable` tag:
+it is kept, and the report says a waiver is the only way to ask for an exception. The diagnostics
+build also passes `RunAnalyzers` and `RunAnalyzersDuringBuild` as `true`, so a project that turns
+its analyzers off still reports to the hook.
 
 Compile errors still block, as on the TypeScript side.
 

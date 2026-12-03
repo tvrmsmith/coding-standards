@@ -168,11 +168,16 @@ dotnet_lint() {
     # one across its passes and again in the summary, and its console format carries no line span
     # and no related locations. SARIF carries all three, so the scoping below works off structure
     # instead of a regex over English.
+    #
+    # RunAnalyzers and RunAnalyzersDuringBuild are forced on because a project setting either to
+    # false would silence every analyzer, leaving no finding to block and none to waive. A
+    # global property cannot be overridden from a project file, so that route is closed here.
     prefix=$sarif_dir/$(echo "$proj" | tr '/' '_')
     out=$(CustomAfterMicrosoftCommonProps="$analyzer_props" \
       CustomAfterMicrosoftCommonTargets="$errorlog_props" \
       dotnet build "$proj" --no-incremental -p:BuildProjectReferences=false \
         -p:TvrmsmithAnalyzersEnabled=true -p:TvrmsmithAnalyzersScopeToChanged=false \
+        -p:RunAnalyzers=true -p:RunAnalyzersDuringBuild=true \
         -p:TvrmsmithSarifPrefix="$prefix" -v:m --nologo 2>&1 </dev/null)
     if [ $? -ne 0 ]; then
       status=1
