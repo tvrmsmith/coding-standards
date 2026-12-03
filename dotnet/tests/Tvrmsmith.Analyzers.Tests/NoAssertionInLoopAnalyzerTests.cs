@@ -370,6 +370,64 @@ public class NoAssertionInLoopAnalyzerTests
             Expect.Diagnostic(Descriptors.NoAssertionInLoop).WithLocation(2),
             Expect.Diagnostic(Descriptors.NoAssertionInLoop).WithLocation(3));
 
+    [Fact]
+    public Task FiresOnTheFrameworksOwnAssertsImportedStatically() =>
+        Verify.Fires(
+            """
+            namespace XunitStyle
+            {
+                using static Xunit.Assert;
+
+                public class ItemTests
+                {
+                    [Xunit.Fact]
+                    public void Items(List<Item> items)
+                    {
+                        foreach (var item in items)
+                            {|#0:True(item.Age > 0)|};
+                    }
+                }
+            }
+
+            namespace NUnitStyle
+            {
+                using static NUnit.Framework.Assert;
+                using static NUnit.Framework.Legacy.ClassicAssert;
+
+                public class ItemTests
+                {
+                    [NUnit.Framework.Test]
+                    public void Items(List<Item> items)
+                    {
+                        foreach (var item in items)
+                        {
+                            {|#1:That(item.Age, NUnit.Framework.Is.Positive)|};
+                            {|#2:IsNotEmpty(item.Name)|};
+                        }
+                    }
+                }
+            }
+
+            namespace MSTestStyle
+            {
+                using static Microsoft.VisualStudio.TestTools.UnitTesting.Assert;
+
+                public class ItemTests
+                {
+                    [Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]
+                    public void Items(List<Item> items)
+                    {
+                        foreach (var item in items)
+                            {|#3:IsTrue(item.Age > 0)|};
+                    }
+                }
+            }
+            """,
+            Expect.Diagnostic(Descriptors.NoAssertionInLoop).WithLocation(0),
+            Expect.Diagnostic(Descriptors.NoAssertionInLoop).WithLocation(1),
+            Expect.Diagnostic(Descriptors.NoAssertionInLoop).WithLocation(2),
+            Expect.Diagnostic(Descriptors.NoAssertionInLoop).WithLocation(3));
+
     /// <summary>One chain, and an assertion nested in another's arguments, are one assertion.</summary>
     [Fact]
     public Task FiresOncePerAssertionStatement() =>

@@ -186,8 +186,7 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
         InvocationExpressionSyntax invocation,
         SemanticModel semanticModel,
         CancellationToken cancellationToken) =>
-        invocation.Expression is MemberAccessExpressionSyntax
-        && semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol
+        semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol
         {
             IsStatic: true,
             ContainingType: { } type,
