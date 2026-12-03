@@ -308,6 +308,10 @@ printf '\n// touched\n' >> "$scoped/CustomRuleViolations.cs"
 one_changed="$(build_scoped)"
 grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
+# TVRM0009 ignores the config's severity lines, so it reports here only if the script's
+# changed-file mark reaches ChangedFileScope.
+grep -q 'warning TVRM0009' <<<"$one_changed" \
+  || fail "TVRM0009 did not report on the modified file, so the scope script's mark never reached ChangedFileScope"
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi
