@@ -84,6 +84,11 @@ dotnet_diagnostic.TVRM0005.severity = warning
 # is the TVRM0001 fix and stays silent.
 dotnet_diagnostic.TVRM0007.severity = warning
 
+# TVRM0012 no-assertion-in-loop. An assertion in a loop in a test method stops at the first failing
+# case and hides the rest. An AssertionScope around the whole loop is exempt. Warning like the rest,
+# which the pre-commit lint blocks on when the assertion touches a changed line.
+dotnet_diagnostic.TVRM0012.severity = warning
+
 ##
 ## Comment length — enforcement home for the "Comments" guideline in coding-standards/SKILL.md.
 ##
@@ -115,6 +120,18 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # reference or a test-named assembly segment. Warning like the rest, which the pre-commit lint
 # still blocks on when the write touches a changed line.
 dotnet_diagnostic.TVRM0009.severity = warning
+
+# TVRM0010 no-raw-sql-in-migrations: raw SQL handed to an EF Core migration, through
+# MigrationBuilder.Sql or a hand-built SqlOperation. A legitimate use, such as a row-level security
+# policy or a data backfill, carries a waiver of its own. Warning like the rest, which the
+# pre-commit lint blocks on when the SQL touches a changed line.
+dotnet_diagnostic.TVRM0010.severity = warning
+
+# TVRM0011 no-subtype-branching: a test of which subtype a value is, against a hierarchy declared
+# in the compiling assembly whose base is a class that is not a record, or from inside the
+# hierarchy itself. The behavior belongs on the base as a virtual or abstract member. Warning like
+# the rest, which the pre-commit lint blocks on when the test touches a changed line.
+dotnet_diagnostic.TVRM0011.severity = warning
 
 ##
 ## Design: enforcement home for "Logic lives with its data" in coding-standards/SKILL.md.

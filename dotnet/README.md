@@ -25,6 +25,7 @@ src/Tvrmsmith.Analyzers/
   DiagnosticIds.cs                           # the TVRM ids
   Descriptors.cs                             # titles, messages, severities, help links
   AssertionSyntax.cs                         # shared .Should() and receiver-chain recognition
+  AssertionScopeSyntax.cs                    # shared AssertionScope recognition
   CombineAssertionsOnSameObjectAnalyzer.cs   # TVRM0001
   NoSuppressionBeforeAssertionAnalyzer.cs    # TVRM0002
   NoAssertionEscapeCastAnalyzer.cs           # TVRM0003
@@ -35,6 +36,10 @@ src/Tvrmsmith.Analyzers/
   NoCommentsAnalyzer.cs                      # TVRM0008
   NoReflectionMemberWriteAnalyzer.cs         # TVRM0009
   TestProjectRecognition.cs                  # decides which compilations are test projects
+  NoRawSqlInMigrationsAnalyzer.cs            # TVRM0010
+  NoSubtypeBranchingAnalyzer.cs              # TVRM0011, every C# subtype test
+  SubtypeTestScope.cs                        # which subtype tests TVRM0011 reports
+  NoAssertionInLoopAnalyzer.cs               # TVRM0012
   NoDomainStaticHelperAnalyzer.cs            # TVRM0013
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
@@ -73,6 +78,9 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0007` | `no-anonymous-object-comparison` | an anonymous-object subject compared with an anonymous-object expectation |
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
 | `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
+| `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation` |
+| `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
+| `TVRM0012` | `no-assertion-in-loop` | an assertion in a test method that runs once per iteration of a loop, outside an `AssertionScope` around the loop |
 | `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
@@ -147,6 +155,30 @@ property are exempt whatever their type, as are extension methods and static abs
 interface members. To measure the whole backlog rather than the changed lines, build with
 `-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`.
 
+**`TVRM0012` is decided by three lists, so measurement can move it with one edit.** The lists
+are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:
+
+- *Test method*: a method with an attribute that is, or derives from, `FactAttribute`,
+  `TheoryAttribute`, `TestAttribute`, `TestCaseAttribute`, `TestCaseSourceAttribute` or
+  `TestMethodAttribute`. Matched by name, so every xUnit, NUnit and MSTest version reads the same,
+  and by base type, so `Theory`, `DataTestMethod` and `SkippableFact` count.
+- *Loop*: `for`, `foreach` (`await foreach` and deconstruction included), `while`, `do`, and a
+  delegate argument to a method named `ForEach` or `ForEachAsync`: `List<T>.ForEach`,
+  `Array.ForEach`, `Parallel.ForEach` and look-alikes. A local function counts wherever the test
+  method calls it or passes it, so moving the loop body into one does not hide it.
+- *Assertion*: a root `.Should()`, the shape the other rules recognise, or a static call on an
+  `*Assert` type in `Xunit`, `NUnit.Framework`, `NUnit.Framework.Legacy` or
+  `Microsoft.VisualStudio.TestTools.UnitTesting`, the libraries `FAA0002` to `FAA0004` recognise.
+
+The exemption is an `AssertionScope` that encloses every loop the assertion runs in. One opened
+inside the loop body throws at the end of the first failing iteration, so it hides the later cases
+just as a bare assertion does, and it still reports. The parts of a loop that run once, a `foreach`
+collection and a `for` initializer, are not inside it. A helper method that loops is not reported
+where it is declared, because it is not a test method, and neither is a lambda stored in a variable
+and called from a loop. `AllSatisfy` and xUnit's `Assert.All` collect every
+failure and are not loops. The rule is Roslyn only: a testify `assert` in a Go loop reports
+every failing case and carries on, and the TypeScript preset has no counterpart.
+
 `tools/MeasureA5` is how the split above was decided rather than argued. It parses a target repo
 with Roslyn and counts each shape, including the sub-buckets that separate the legitimate
 conditional-assertion idioms from the rest.
@@ -154,6 +186,82 @@ conditional-assertion idioms from the rest.
 ```bash
 dotnet run --project tools/MeasureA5 -- <repo-root> [--sample N]
 ```
+
+### TVRM0010 no-raw-sql-in-migrations
+
+Raw SQL in a migration escapes the model, and with it the review a model change gets: nothing in
+the model records a trigger, a policy or a backfill a migration added by hand. The rule is about
+that concept, not about one method name, so it reports every way C# source can hand EF Core a raw
+statement:
+
+| Form | Reported at |
+|---|---|
+| `migrationBuilder.Sql(...)`, any argument order, `?.` included | the call |
+| a call to an override of `Sql` on a `MigrationBuilder` subclass, and the `base.Sql` inside it | each call |
+| `Sql` taken as a method group, `Func<...> run = migrationBuilder.Sql` | the method group |
+| a late-bound call to `Sql` through `dynamic`, on a `dynamic` receiver or with a `dynamic` argument | the call |
+| `new SqlOperation { Sql = ... }`, target-typed `new()` included | the construction |
+| `new` of any type derived from `SqlOperation`, or `new T()` with `T` constrained to one | the construction |
+
+Every raw statement a migration runs is a `SqlOperation`, and source that names it can produce one
+only by calling `Sql` or by constructing the operation, so those rows cover the concept. Reflection
+is the one route left open: a method or type named by a string at run time has no symbol an
+analyzer can see, so `GetMethod("Sql")` or `Activator.CreateInstance` is a review matter. A helper extension
+that wraps `Sql` reports once, inside the helper, because that is where the SQL is written and where
+its waiver belongs; the migrations calling the helper stay silent.
+
+How the scope is decided, and how to change it:
+
+- **The trigger is EF Core's own symbols, not a class or file shape.** The rule resolves
+  `Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder` and
+  `Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation` in the compilation. A project
+  that references neither registers no work at all, and a lookalike `Sql` method on a statically
+  typed receiver is not reported. A late-bound `Sql` call on a `dynamic` receiver is, whatever the
+  receiver holds at run time, because the compiler cannot tell it from `MigrationBuilder.Sql`. It
+  reports wherever the SQL is written, not only inside classes deriving from
+  `Migration`, which is what reaches a helper.
+- **Generated code is analyzed.** A migration is scaffolded and then edited by hand, so an
+  `<auto-generated>` header is no evidence the SQL in it was generated.
+- **What it leaves out on purpose.** The SQL fragments a typed operation carries,
+  `defaultValueSql`, `computedColumnSql`, an index `filter` and `AddCheckConstraint`'s `sql`, are
+  read from the model and reviewed with it. A custom `IMigrationsSqlGenerator` that writes SQL for
+  a custom `MigrationOperation` is provider infrastructure, registered on the context rather than
+  written in a migration, and is not reported either.
+- **One place to adjust.** `RawSqlEntryPoints` in `NoRawSqlInMigrationsAnalyzer.cs` holds the
+  symbols that count as raw SQL and nothing else decides it. Tightening to migrations only is a
+  check there that the containing type derives from `Migration`. That drops the SQL a helper wraps
+  rather than moving its report to the helper's callers, since a caller invokes the helper, not
+  `Sql`. Dropping a row of the table above is removing its symbol there.
+
+A legitimate use is waived like any other finding, one waiver per finding: `lint-changed` prints
+the command when the pre-commit hook blocks on it. Like every id here it is a warning, so a build
+never fails on it; the hook blocks when the reported span touches a line the commit changed.
+
+### `TVRM0011` no-subtype-branching
+
+Branching on which subtype a value is spreads one hierarchy's behavior across its callers. The
+fix is to put that behavior on the base as a virtual or abstract member and call it.
+
+Every way C# asks the question counts: a type, declaration or recursive pattern in an `is`, a
+`switch` statement or a `switch` expression, including one under `not` or nested in a property
+pattern; `is` and `as`; `OfType<T>()`; `GetType() == typeof(T)` and `!=`; and `IsAssignableFrom`,
+`IsInstanceOfType` and `IsSubclassOf`. A cast with no test is not a branch and is not reported.
+
+The scope carries the precision. Unscoped, a prototype run against a codebase of about 1,300
+projects found only about 7% of its 292 hits were real: most were record outcome unions
+interpreted by the caller they were returned to, command unions whose executor needs
+collaborators the record should not hold, and interface probes. A test is reported only when the
+tested value's static type and the subtype are both declared in the compiling assembly, and
+either the base is a class that is not a record, or the test sits inside the hierarchy itself
+(`this is Sub`, or any member of the base or a subtype). Scoped that way the same codebase
+reported 13 hits, all real, and still caught every test on the table-per-hierarchy entity that
+motivated the rule. Narrowing to the inside-the-hierarchy test alone would have missed that case,
+which is why the class clause is there. So `object`, value types, interfaces, bases from another
+assembly and generated code are never reported.
+
+`SubtypeTestScope` is the whole of that decision, so re-measuring changes one class. Like every
+rule here it blocks through the pre-commit hook when the test touches a changed line, and an
+exception goes through a waiver.
 
 ## Curated severities
 

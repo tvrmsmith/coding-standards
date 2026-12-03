@@ -29,7 +29,7 @@ fail() { printf '\nFAIL: %s\n' "$1" >&2; exit 1; }
 
 # The ids tests/Consumer is written to violate, asserted identically by all three delivery
 # sections below. One list, so adding a rule cannot be half-wired into the verification.
-injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0013)
+injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013)
 
 # Single source of truth for the assertion-library version lives in Directory.Build.props.
 aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVersion>.*/\1/p' \
@@ -40,6 +40,11 @@ aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVe
 xunit_version="$(sed -n 's/.*<XunitVersion>\(.*\)<\/XunitVersion>.*/\1/p' \
   "$dotnet_root/Directory.Build.props")"
 [ -n "$xunit_version" ] || fail "could not read XunitVersion from Directory.Build.props"
+
+# And for EF Core, which CustomRuleViolations.cs references so TVRM0010 has a migration to report.
+ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCoreVersion>.*/\1/p' \
+  "$dotnet_root/Directory.Build.props")"
+[ -n "$ef_version" ] || fail "could not read EntityFrameworkCoreVersion from Directory.Build.props"
 
 echo "==> Building Tvrmsmith.Analyzers"
 dotnet build "$dotnet_root/src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj" \
@@ -143,6 +148,7 @@ cat > "$twae/Twae.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
   </ItemGroup>
 </Project>
 EOF
@@ -230,6 +236,7 @@ cat > "$pkgconsumer/PkgConsumer.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
     <!-- No PrivateAssets here on purpose: developmentDependency=true in the nuspec should be
          what keeps this from leaking downstream. -->
     <PackageReference Include="Tvrmsmith.Analyzers" Version="$pkg_version" />
@@ -279,6 +286,7 @@ cat > "$scoped/Scoped.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
   </ItemGroup>
 </Project>
 EOF
