@@ -53,4 +53,10 @@ public static class DiagnosticIds
     /// suppression or directive a tool reads, or one in generated code.
     /// </summary>
     public const string NoComments = "TVRM0008";
+
+    /// <summary>
+    /// <c>no-subtype-branching</c>. A test of which subtype a value is, against a class hierarchy
+    /// declared in the compiling assembly, where the varying behavior belongs on the base.
+    /// </summary>
+    public const string NoSubtypeBranching = "TVRM0009";
 }
