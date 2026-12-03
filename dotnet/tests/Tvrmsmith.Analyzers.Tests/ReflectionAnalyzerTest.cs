@@ -62,6 +62,17 @@ internal static class ReflectionAnalyzerTest
         return Run(test, source, expected);
     }
 
+    /// <summary>
+    /// Asserts the analyzer produces exactly <paramref name="expected"/> under a global analyzer
+    /// config whose body is <paramref name="globalConfig"/>. The snippet is <c>/0/Test0.cs</c>.
+    /// </summary>
+    public static Task UnderGlobalConfig(string globalConfig, string source, params DiagnosticResult[] expected)
+    {
+        var test = new Test();
+        test.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", "is_global = true\n" + globalConfig));
+        return Run(test, source, expected);
+    }
+
     private static Task Run(Test test, string source, DiagnosticResult[] expected)
     {
         test.TestCode = Preamble + source;

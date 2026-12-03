@@ -156,7 +156,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         {
             if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, symbols.UnsafeAccessorAttribute)
                 && AccessorWritesAMember(method, attribute)
-                && attribute.ApplicationSyntaxReference is { } syntax)
+                && attribute.ApplicationSyntaxReference is { } syntax
+                && ChangedFileScope.Reports(context.Options, syntax.SyntaxTree))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.NoReflectionMemberWrite,
@@ -166,8 +167,13 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void Report(OperationAnalysisContext context, IOperation operation, string api) =>
-        context.ReportDiagnostic(Diagnostic.Create(Descriptors.NoReflectionMemberWrite, operation.Syntax.GetLocation(), api));
+    private static void Report(OperationAnalysisContext context, IOperation operation, string api)
+    {
+        if (ChangedFileScope.Reports(context.Options, operation.Syntax.SyntaxTree))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.NoReflectionMemberWrite, operation.Syntax.GetLocation(), api));
+        }
+    }
 
     private static INamedTypeSymbol? ValueSetterOwner(INamedTypeSymbol? type, ReflectionSymbols symbols) =>
         symbols.ValueSetterOwners.FirstOrDefault(owner => InheritsFrom(type, owner));

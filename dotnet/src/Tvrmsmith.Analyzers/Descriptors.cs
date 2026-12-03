@@ -212,7 +212,9 @@ internal static class Descriptors
     /// <summary>TVRM0009 <c>no-reflection-member-write</c>.</summary>
     /// <remarks>
     /// Like <see cref="NoComments"/>, the message is written for the coding agent that reads it,
-    /// so it names the fix and not only the violation.
+    /// so it names the fix and not only the violation. It is tagged
+    /// <see cref="WellKnownDiagnosticTags.NotConfigurable"/>, so a waiver is its only exception
+    /// and <see cref="ChangedFileScope"/> scopes it.
     /// </remarks>
     public static readonly DiagnosticDescriptor NoReflectionMemberWrite = new(
         id: DiagnosticIds.NoReflectionMemberWrite,
@@ -228,5 +230,6 @@ internal static class Descriptors
             + "own API cannot produce, so the test proves nothing about the objects the code "
             + "really creates. Build the object through its constructor, factory or a test "
             + "builder. An exception goes through the lint-changed waiver, not a suppression.",
-        helpLinkUri: TestBestPracticesSkill + "#never-write-members-through-reflection-custom-rule");
+        helpLinkUri: TestBestPracticesSkill + "#never-write-members-through-reflection-custom-rule",
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 }

@@ -110,11 +110,15 @@ tvrmsmith_comment_block_max_lines = 10
 # the rest, which the pre-commit lint still blocks on when the comment touches a changed line.
 dotnet_diagnostic.TVRM0008.severity = warning
 
+# Rules whose descriptor carries the NotConfigurable tag have no severity line here, because
+# none would have any effect: Roslyn ignores every severity entry, NoWarn, rule set and #pragma
+# for them, and lint-changed ignores a [SuppressMessage]. A lint-changed waiver is their only
+# exception. Their descriptors default to warning, and ChangedFileScope scopes them to changed
+# files. See "Rules that cannot be switched off" in dotnet/README.md.
+#
 # TVRM0009 no-reflection-member-write: any reflection-based write to a property or field. It only
 # fires in a compilation TestProjectRecognition accepts as a test project, a test framework
-# reference or a test-named assembly segment. Warning like the rest, which the pre-commit lint
-# still blocks on when the write touches a changed line.
-dotnet_diagnostic.TVRM0009.severity = warning
+# reference or a test-named assembly segment.
 
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #
