@@ -38,6 +38,11 @@ internal static class Descriptors
     private const string NoRawSqlInMigrationsDocs =
         "https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0010-no-raw-sql-in-migrations";
 
+    private const string DesignCategory = "Tvrmsmith.Design";
+
+    private const string NoSubtypeBranchingDocs =
+        "https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0011-no-subtype-branching";
+
 
     /// <summary>TVRM0001 — <c>combine-assertions-on-same-object</c>.</summary>
     public static readonly DiagnosticDescriptor CombineAssertionsOnSameObject = new(
@@ -263,4 +268,25 @@ internal static class Descriptors
             + "written, generated code included. Projects that do not reference EF Core's "
             + "relational migrations are not analyzed.",
         helpLinkUri: NoRawSqlInMigrationsDocs);
+
+    /// <summary>TVRM0011 <c>no-subtype-branching</c>.</summary>
+    public static readonly DiagnosticDescriptor NoSubtypeBranching = new(
+        id: DiagnosticIds.NoSubtypeBranching,
+        title: "Do not branch on which subtype a value is",
+        messageFormat:
+            "This tests whether a '{0}' is a '{1}'. Put the behavior that varies by subtype on '{0}' "
+            + "as a virtual or abstract member, override it in '{1}', and call it instead of "
+            + "branching on the subtype.",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description:
+            "Branching on which subtype a value is spreads one hierarchy's behavior across its "
+            + "callers, and every new subtype has to find each branch. Inheritance belongs to a "
+            + "closed set of persisted kinds, and there the behavior belongs on the base. Reported "
+            + "when the tested type and the subtype are both declared in the compiling assembly "
+            + "and the base is a class that is not a record, or the test sits inside the hierarchy "
+            + "itself. Record unions tested by their callers, interfaces, object, value types and "
+            + "generated code are out of scope.",
+        helpLinkUri: NoSubtypeBranchingDocs);
 }

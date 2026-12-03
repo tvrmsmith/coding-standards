@@ -84,6 +84,17 @@ public class CustomRuleViolations
         page.Number.Should().Be(2);
     }
 
+    // TVRM0011 no-subtype-branching.
+    [Fact]
+    public void BranchedOnWhichSubtypeAShapeIs()
+    {
+        Shape shape = new Triangle();
+
+        var sides = shape switch { Triangle => 3, _ => 4 };
+
+        sides.Should().Be(3);
+    }
+
     // TVRM0007 no-anonymous-object-comparison.
     [Fact]
     public void UnrelatedValuesBundledIntoAnAnonymousSubject()
@@ -129,6 +140,12 @@ public sealed class Page
     public int Size { get; set; }
     public int Total { get; set; }
 }
+
+public abstract class Shape { }
+
+public sealed class Triangle : Shape { }
+
+public sealed class Square : Shape { }
 
 public sealed class Envelope
 {

@@ -36,6 +36,8 @@ src/Tvrmsmith.Analyzers/
   NoReflectionMemberWriteAnalyzer.cs         # TVRM0009
   TestProjectRecognition.cs                  # decides which compilations are test projects
   NoRawSqlInMigrationsAnalyzer.cs            # TVRM0010
+  NoSubtypeBranchingAnalyzer.cs              # TVRM0011, every C# subtype test
+  SubtypeTestScope.cs                        # which subtype tests TVRM0011 reports
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
   build/Tvrmsmith.Analyzers.props            # nupkg auto-import, for the published package
@@ -74,6 +76,7 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
 | `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
 | `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation` |
+| `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
 
@@ -187,6 +190,32 @@ How the scope is decided, and how to change it:
 A legitimate use is waived like any other finding, one waiver per finding: `lint-changed` prints
 the command when the pre-commit hook blocks on it. Like every id here it is a warning, so a build
 never fails on it; the hook blocks when the reported span touches a line the commit changed.
+
+### `TVRM0011` no-subtype-branching
+
+Branching on which subtype a value is spreads one hierarchy's behavior across its callers. The
+fix is to put that behavior on the base as a virtual or abstract member and call it.
+
+Every way C# asks the question counts: a type, declaration or recursive pattern in an `is`, a
+`switch` statement or a `switch` expression, including one under `not` or nested in a property
+pattern; `is` and `as`; `OfType<T>()`; `GetType() == typeof(T)` and `!=`; and `IsAssignableFrom`,
+`IsInstanceOfType` and `IsSubclassOf`. A cast with no test is not a branch and is not reported.
+
+The scope carries the precision. Unscoped, a prototype run against a codebase of about 1,300
+projects found only about 7% of its 292 hits were real: most were record outcome unions
+interpreted by the caller they were returned to, command unions whose executor needs
+collaborators the record should not hold, and interface probes. A test is reported only when the
+tested value's static type and the subtype are both declared in the compiling assembly, and
+either the base is a class that is not a record, or the test sits inside the hierarchy itself
+(`this is Sub`, or any member of the base or a subtype). Scoped that way the same codebase
+reported 13 hits, all real, and still caught every test on the table-per-hierarchy entity that
+motivated the rule. Narrowing to the inside-the-hierarchy test alone would have missed that case,
+which is why the class clause is there. So `object`, value types, interfaces, bases from another
+assembly and generated code are never reported.
+
+`SubtypeTestScope` is the whole of that decision, so re-measuring changes one class. Like every
+rule here it blocks through the pre-commit hook when the test touches a changed line, and an
+exception goes through a waiver.
 
 ## Curated severities
 
