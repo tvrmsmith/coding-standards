@@ -53,4 +53,10 @@ public static class DiagnosticIds
     /// suppression or directive a tool reads, or one in generated code.
     /// </summary>
     public const string NoComments = "TVRM0008";
+
+    /// <summary>
+    /// <c>no-reflection-member-write</c>. Any reflection-based write to a property or field in a
+    /// test project.
+    /// </summary>
+    public const string NoReflectionMemberWrite = "TVRM0009";
 }

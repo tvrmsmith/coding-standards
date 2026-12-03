@@ -136,8 +136,12 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
    itself, that a comment often justifies a workaround, and that what another agent needs to know
    belongs in a test. Core ESLint has only slices of it: `no-inline-comments` reaches trailing
    comments and `no-warning-comments` reaches TODO markers.
+9. `no-reflection-member-write`, Roslyn only (`TVRM0009`). Catches any reflection-based write to
+   a property or field, such as `PropertyInfo.SetValue` on an entity's `Id`, in a project
+   `dotnet/src/Tvrmsmith.Analyzers/TestProjectRecognition.cs` recognises as a test project. The
+   fix is to build the object through its real API or a test builder.
 
-Go needs three of the eight and no more. `testifylint` covers A2 and most of A5 on its own, which is
+Go needs three of the nine and no more. `testifylint` covers A2 and most of A5 on its own, which is
 why the Go half has one hand-written assertion rule where C# needed six, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the
