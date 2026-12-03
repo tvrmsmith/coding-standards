@@ -75,7 +75,9 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.issue.user.id == 235369820 &&
-       github.event.sender.id == 235369820)
+       github.event.sender.id == 235369820) ||
+      (github.event.issue.user.id == 455108 &&
+       github.event.sender.id == 455108)
     runs-on: ubuntu-latest
     timeout-minutes: 240
     concurrency:
