@@ -289,6 +289,7 @@ describe('lint-changed.sh --only dotnet', () => {
       const { status, stdout, stderr } = lint(f)
       assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
       assert.match(stderr, /TVRMHOOK2/)
+      assert.match(stderr, /waiver is the only way/)
     } finally {
       f.cleanup()
     }
@@ -313,6 +314,8 @@ describe('lint-changed.sh --only dotnet', () => {
 
       const { status, stdout, stderr } = lint(f)
       assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /no report the hook's diagnostics guard vouched for came from net8\.0/)
+      assert.match(stderr, /waiver is the only way/)
     } finally {
       f.cleanup()
     }
@@ -333,6 +336,32 @@ describe('lint-changed.sh --only dotnet', () => {
 
       const { status, stdout, stderr } = lint(f)
       assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // An inner build sees TargetFramework as a global, so TargetFrameworks set only when it is empty
+  // hides the other frameworks from the guard's list. The skipped framework writes no report
+  // either, so only the frameworks the project declares can say it was built at all.
+  test('a project that hides a framework from the guard and skips it there stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFrameworks Condition="\'$(TargetFramework)\' == \'\'">net8.0;netstandard2.0</TargetFrameworks>\n    <CustomAfterMicrosoftCommonTargets Condition="\'$(TargetFramework)\' == \'netstandard2.0\'">none</CustomAfterMicrosoftCommonTargets>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'one framework hidden from the guard')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo {\n#if NETSTANDARD2_0\n  public void M() { int x = 1; }\n#endif\n}\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /no report the hook's diagnostics guard vouched for came from netstandard2\.0/)
+      assert.match(stderr, /waiver is the only way/)
     } finally {
       f.cleanup()
     }
