@@ -1,0 +1,330 @@
+using System;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Tvrmsmith.Analyzers;
+
+/// <summary>
+/// TVRM0009 <c>no-reflection-member-write</c>: any reflection-based write to a property or field,
+/// in a compilation <see cref="TestProjectRecognition"/> accepts as a test project.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The rule is written against the concept, an API whose purpose is to write a member's value by
+/// reflection, so every form binds to the reflection symbols rather than to a method name:
+/// <c>SetValue</c> and <c>SetValueDirect</c> on <c>FieldInfo</c>, <c>PropertyInfo</c> and
+/// <c>PropertyDescriptor</c>; a property setter fetched through <c>SetMethod</c>,
+/// <c>GetSetMethod</c> or <c>Type.GetMethod("set_...")</c>; <c>Type.InvokeMember</c> with a write
+/// flag, or with flags it cannot read as a constant; <c>FormatterServices.PopulateObjectMembers</c>;
+/// an expression-tree assignment to a member, and <c>Expression.Bind</c>; <c>stfld</c> and
+/// <c>stsfld</c> emitted through <c>ILGenerator</c>; and an <c>[UnsafeAccessor]</c> to a field or
+/// a property setter.
+/// </para>
+/// <para>
+/// A fetched setter that is only compared with null, or handed to <c>Should()</c>, is a test that
+/// a property is read-only, so it is left alone.
+/// </para>
+/// <para>
+/// Outside the concept by decision: <c>RuntimeHelpers.GetUninitializedObject</c> and non-public
+/// <c>Activator.CreateInstance</c>, which construct and write no member;
+/// <c>PropertyInfo.GetAccessors()</c>; <c>dynamic</c>; and third-party wrappers such as
+/// <c>PrivateObject</c>. A repository's own helper over <c>SetValue</c> is reported where the
+/// helper is written.
+/// </para>
+/// </remarks>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
+{
+    private static readonly ImmutableArray<string> MemberWriteFlags =
+        ImmutableArray.Create("SetField", "SetProperty", "PutDispProperty", "PutRefDispProperty");
+
+    private static readonly ImmutableArray<string> FieldStoreOpCodes = ImmutableArray.Create("Stfld", "Stsfld");
+
+    private static readonly ImmutableArray<string> WritingAccessorKinds = ImmutableArray.Create("Field", "StaticField");
+
+    private static readonly ImmutableArray<string> MethodAccessorKinds = ImmutableArray.Create("Method", "StaticMethod");
+
+    private const string SetterPrefix = "set_";
+
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
+        ImmutableArray.Create(Descriptors.NoReflectionMemberWrite);
+
+    /// <inheritdoc />
+    public override void Initialize(AnalysisContext context)
+    {
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.EnableConcurrentExecution();
+        context.RegisterCompilationStartAction(start =>
+        {
+            if (!TestProjectRecognition.IsTestProject(start.Compilation))
+            {
+                return;
+            }
+
+            var symbols = new ReflectionSymbols(start.Compilation);
+            start.RegisterOperationAction(
+                operation => AnalyzeInvocation(operation, symbols), OperationKind.Invocation);
+            start.RegisterOperationAction(
+                operation => AnalyzePropertyReference(operation, symbols), OperationKind.PropertyReference);
+            start.RegisterSymbolAction(symbol => AnalyzeMethod(symbol, symbols), SymbolKind.Method);
+        });
+    }
+
+    private static void AnalyzeInvocation(OperationAnalysisContext context, ReflectionSymbols symbols)
+    {
+        var invocation = (IInvocationOperation)context.Operation;
+        var api = MemberWriteApi(invocation, symbols);
+        if (api is not null)
+        {
+            Report(context, invocation, api);
+        }
+    }
+
+    private static string? MemberWriteApi(IInvocationOperation invocation, ReflectionSymbols symbols)
+    {
+        var method = invocation.TargetMethod;
+        return method.Name switch
+        {
+            "SetValue" or "SetValueDirect" => ValueSetterOwner(method.ContainingType, symbols) is { } owner
+                ? owner.Name + "." + method.Name
+                : null,
+            "GetSetMethod" when InheritsFrom(method.ContainingType, symbols.PropertyInfo)
+                && !IsOnlyNullTested(invocation) => "PropertyInfo.GetSetMethod",
+            "GetMethod" when InheritsFrom(method.ContainingType, symbols.Type)
+                && NamesASetter(invocation) && !IsOnlyNullTested(invocation) => "Type.GetMethod",
+            "InvokeMember" when InheritsFrom(method.ContainingType, symbols.Type)
+                && MayWriteAMember(invocation, symbols) => "Type.InvokeMember",
+            "PopulateObjectMembers" when InheritsFrom(method.ContainingType, symbols.FormatterServices)
+                => "FormatterServices.PopulateObjectMembers",
+            "Bind" when InheritsFrom(method.ContainingType, symbols.Expression) => "Expression.Bind",
+            "Emit" when InheritsFrom(method.ContainingType, symbols.ILGenerator)
+                && StoredOpCode(invocation, symbols) is { } opCode => "ILGenerator.Emit(OpCodes." + opCode + ")",
+            _ when method.Name.EndsWith("Assign", StringComparison.Ordinal)
+                && InheritsFrom(method.ContainingType, symbols.Expression)
+                && AssignsToAMember(invocation, symbols) => "Expression." + method.Name,
+            _ => null,
+        };
+    }
+
+    private static void AnalyzePropertyReference(OperationAnalysisContext context, ReflectionSymbols symbols)
+    {
+        var reference = (IPropertyReferenceOperation)context.Operation;
+        if (reference.Property.Name == "SetMethod"
+            && InheritsFrom(reference.Property.ContainingType, symbols.PropertyInfo)
+            && !IsOnlyNullTested(reference))
+        {
+            Report(context, reference, "PropertyInfo.SetMethod");
+        }
+    }
+
+    private static void AnalyzeMethod(SymbolAnalysisContext context, ReflectionSymbols symbols)
+    {
+        if (symbols.UnsafeAccessorAttribute is null)
+        {
+            return;
+        }
+
+        var method = (IMethodSymbol)context.Symbol;
+        foreach (var attribute in method.GetAttributes())
+        {
+            if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, symbols.UnsafeAccessorAttribute)
+                && AccessorWritesAMember(method, attribute)
+                && attribute.ApplicationSyntaxReference is { } syntax)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.NoReflectionMemberWrite,
+                    syntax.GetSyntax(context.CancellationToken).GetLocation(),
+                    "UnsafeAccessor"));
+            }
+        }
+    }
+
+    private static void Report(OperationAnalysisContext context, IOperation operation, string api) =>
+        context.ReportDiagnostic(Diagnostic.Create(Descriptors.NoReflectionMemberWrite, operation.Syntax.GetLocation(), api));
+
+    private static INamedTypeSymbol? ValueSetterOwner(INamedTypeSymbol? type, ReflectionSymbols symbols) =>
+        symbols.ValueSetterOwners.FirstOrDefault(owner => InheritsFrom(type, owner));
+
+    private static bool NamesASetter(IInvocationOperation invocation) =>
+        invocation.Arguments.FirstOrDefault()?.Value.ConstantValue is { HasValue: true, Value: string name }
+        && name.StartsWith(SetterPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether the <c>invokeAttr</c> flags may ask for a write. Flags with no constant value
+    /// cannot be shown to be a read, so they count.
+    /// </summary>
+    private static bool MayWriteAMember(IInvocationOperation invocation, ReflectionSymbols symbols)
+    {
+        var flags = invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "invokeAttr");
+        if (flags is null || symbols.BindingFlags is null)
+        {
+            return false;
+        }
+
+        if (flags.Value.ConstantValue is not { HasValue: true, Value: { } value })
+        {
+            return true;
+        }
+
+        var bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        return symbols.BindingFlags.GetMembers()
+            .OfType<IFieldSymbol>()
+            .Where(field => MemberWriteFlags.Contains(field.Name) && field.HasConstantValue)
+            .Any(field => (bits & Convert.ToInt64(field.ConstantValue, CultureInfo.InvariantCulture)) != 0);
+    }
+
+    private static bool AssignsToAMember(IInvocationOperation invocation, ReflectionSymbols symbols) =>
+        invocation.Arguments.FirstOrDefault() is { } target
+        && InheritsFrom(WithoutConversions(target.Value).Type as INamedTypeSymbol, symbols.MemberExpression);
+
+    private static string? StoredOpCode(IInvocationOperation invocation, ReflectionSymbols symbols) =>
+        invocation.Arguments.FirstOrDefault()?.Value is IFieldReferenceOperation opCode
+        && SymbolEqualityComparer.Default.Equals(opCode.Field.ContainingType, symbols.OpCodes)
+        && FieldStoreOpCodes.Contains(opCode.Field.Name)
+            ? opCode.Field.Name
+            : null;
+
+    /// <summary>
+    /// Whether an <c>[UnsafeAccessor]</c> reaches a field, or a method named as a property setter.
+    /// The method's own name stands in when the attribute sets no <c>Name</c>.
+    /// </summary>
+    private static bool AccessorWritesAMember(IMethodSymbol method, AttributeData attribute)
+    {
+        var kind = EnumMemberName(attribute.ConstructorArguments.FirstOrDefault());
+        if (kind is null)
+        {
+            return false;
+        }
+
+        if (WritingAccessorKinds.Contains(kind))
+        {
+            return true;
+        }
+
+        var name = attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Name").Value.Value as string
+            ?? method.Name;
+        return MethodAccessorKinds.Contains(kind) && name.StartsWith(SetterPrefix, StringComparison.Ordinal);
+    }
+
+    private static string? EnumMemberName(TypedConstant constant) =>
+        constant.Type?.GetMembers()
+            .OfType<IFieldSymbol>()
+            .FirstOrDefault(field => field.HasConstantValue && Equals(field.ConstantValue, constant.Value))?
+            .Name;
+
+    /// <summary>
+    /// Whether a fetched setter is only tested for null, or handed to <c>Should()</c>: the shape
+    /// of a test that a property has no setter, which writes nothing.
+    /// </summary>
+    private static bool IsOnlyNullTested(IOperation fetch)
+    {
+        var parent = fetch.Parent;
+        var child = fetch;
+        while (parent is IConversionOperation { IsImplicit: true })
+        {
+            child = parent;
+            parent = parent.Parent;
+        }
+
+        return parent switch
+        {
+            IIsPatternOperation => true,
+            IBinaryOperation binary => IsNullComparison(binary, child),
+            IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Should" } } => true,
+            _ => false,
+        };
+    }
+
+    private static bool IsNullComparison(IBinaryOperation binary, IOperation operand)
+    {
+        if (binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals))
+        {
+            return false;
+        }
+
+        var other = ReferenceEquals(binary.LeftOperand, operand) ? binary.RightOperand : binary.LeftOperand;
+        return WithoutConversions(other).ConstantValue is { HasValue: true, Value: null };
+    }
+
+    private static IOperation WithoutConversions(IOperation operation)
+    {
+        while (operation is IConversionOperation { IsImplicit: true } conversion)
+        {
+            operation = conversion.Operand;
+        }
+
+        return operation;
+    }
+
+    private static bool InheritsFrom(INamedTypeSymbol? type, INamedTypeSymbol? target)
+    {
+        if (target is null)
+        {
+            return false;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, target))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The reflection types each form binds to, resolved once per compilation. A type the target
+    /// framework lacks, such as <c>UnsafeAccessorAttribute</c> before .NET 8, resolves to null and
+    /// its form never matches.
+    /// </summary>
+    private sealed class ReflectionSymbols
+    {
+        public ReflectionSymbols(Compilation compilation)
+        {
+            PropertyInfo = compilation.GetTypeByMetadataName("System.Reflection.PropertyInfo");
+            Type = compilation.GetTypeByMetadataName("System.Type");
+            BindingFlags = compilation.GetTypeByMetadataName("System.Reflection.BindingFlags");
+            FormatterServices = compilation.GetTypeByMetadataName("System.Runtime.Serialization.FormatterServices");
+            Expression = compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression");
+            MemberExpression = compilation.GetTypeByMetadataName("System.Linq.Expressions.MemberExpression");
+            ILGenerator = compilation.GetTypeByMetadataName("System.Reflection.Emit.ILGenerator");
+            OpCodes = compilation.GetTypeByMetadataName("System.Reflection.Emit.OpCodes");
+            UnsafeAccessorAttribute =
+                compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.UnsafeAccessorAttribute");
+            ValueSetterOwners = ImmutableArray.CreateRange(
+                new[]
+                {
+                    compilation.GetTypeByMetadataName("System.Reflection.FieldInfo"),
+                    PropertyInfo,
+                    compilation.GetTypeByMetadataName("System.ComponentModel.PropertyDescriptor"),
+                }.OfType<INamedTypeSymbol>());
+        }
+
+        public INamedTypeSymbol? PropertyInfo { get; }
+
+        public INamedTypeSymbol? Type { get; }
+
+        public INamedTypeSymbol? BindingFlags { get; }
+
+        public INamedTypeSymbol? FormatterServices { get; }
+
+        public INamedTypeSymbol? Expression { get; }
+
+        public INamedTypeSymbol? MemberExpression { get; }
+
+        public INamedTypeSymbol? ILGenerator { get; }
+
+        public INamedTypeSymbol? OpCodes { get; }
+
+        public INamedTypeSymbol? UnsafeAccessorAttribute { get; }
+
+        public ImmutableArray<INamedTypeSymbol> ValueSetterOwners { get; }
+    }
+}
