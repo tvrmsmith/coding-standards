@@ -32,11 +32,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Hands AssertionAnalyzerTest the pinned version at runtime, so the package the test
-         compilations bind against cannot drift from the one Directory.Build.props resolves. -->
+    <!-- Hands the test harnesses the pinned versions at runtime, so the packages the test
+         compilations bind against cannot drift from the ones Directory.Build.props resolves. -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadata">
       <_Parameter1>AwesomeAssertionsVersion</_Parameter1>
       <_Parameter2>$(AwesomeAssertionsVersion)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadata">
+      <_Parameter1>EntityFrameworkCoreVersion</_Parameter1>
+      <_Parameter2>$(EntityFrameworkCoreVersion)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 

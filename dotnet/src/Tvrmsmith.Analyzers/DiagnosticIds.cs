@@ -53,4 +53,10 @@ public static class DiagnosticIds
     /// suppression or directive a tool reads, or one in generated code.
     /// </summary>
     public const string NoComments = "TVRM0008";
+
+    /// <summary>
+    /// <c>no-raw-sql-in-migrations</c>. Raw SQL handed to an EF Core migration: a call to
+    /// <c>MigrationBuilder.Sql</c>, a reference to it, or a <c>SqlOperation</c> built by hand.
+    /// </summary>
+    public const string NoRawSqlInMigrations = "TVRM0009";
 }

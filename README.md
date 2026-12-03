@@ -136,8 +136,13 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
    itself, that a comment often justifies a workaround, and that what another agent needs to know
    belongs in a test. Core ESLint has only slices of it: `no-inline-comments` reaches trailing
    comments and `no-warning-comments` reaches TODO markers.
+9. `no-raw-sql-in-migrations`, Roslyn only (`TVRM0009`). Reports raw SQL handed to an EF Core
+   migration: a call to `MigrationBuilder.Sql` or an override of it, `Sql` as a method group, and a
+   `SqlOperation` built by hand. A legitimate use, such as a row-level security policy or a data
+   backfill, goes through a waiver. [`dotnet/README.md`](dotnet/README.md#tvrm0009-no-raw-sql-in-migrations)
+   says how its scope is decided. Neither TypeScript nor Go has EF Core, so there is no counterpart.
 
-Go needs three of the eight and no more. `testifylint` covers A2 and most of A5 on its own, which is
+Go needs three of the nine and no more. `testifylint` covers A2 and most of A5 on its own, which is
 why the Go half has one hand-written assertion rule where C# needed six, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the
