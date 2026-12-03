@@ -184,6 +184,66 @@ public class NoReflectionMemberWriteAnalyzerTests
             "Expression.AddAssign");
 
     [Fact]
+    public Task FiresOnAnExpressionTreeAssignmentToATargetOfAGenericType() =>
+        Verify.Fires(
+            """
+            public static class OrderExpressions
+            {
+                public static BinaryExpression Write<T>(T member, Expression value) where T : Expression =>
+                    {|#0:Expression.Assign(member, value)|};
+            }
+            """ + Order,
+            Write("Expression.Assign"));
+
+    [Fact]
+    public Task FiresOnACheckedCompoundAssignmentToAField() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var add = {|#0:Expression.AddAssignChecked(Expression.Field(target, "_count"), Expression.Constant(1))|};
+            """,
+            "Expression.AddAssignChecked");
+
+    [Fact]
+    public Task FiresOnMakeBinaryBuildingAnAssignment() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var assign = {|#0:Expression.MakeBinary(ExpressionType.Assign, Expression.Property(target, "Id"), Expression.Constant(7))|};
+            """,
+            "Expression.MakeBinary");
+
+    [Fact]
+    public Task FiresOnMakeBinaryWithANodeTypeItCannotRead() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var kind = (ExpressionType)flags;
+                    var node = {|#0:Expression.MakeBinary(kind, Expression.Property(target, "Id"), Expression.Constant(7))|};
+            """,
+            "Expression.MakeBinary");
+
+    [Fact]
+    public Task FiresOnMakeUnaryBuildingAnIncrement() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var increment = {|#0:Expression.MakeUnary(ExpressionType.PreIncrementAssign, Expression.Field(target, "_count"), typeof(int))|};
+            """,
+            "Expression.MakeUnary");
+
+    [Fact]
+    public Task FiresOnRewritingAnAssignmentOntoAProperty() =>
+        Fires(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var value = Expression.Constant(7);
+                    var assign = Expression.Assign(Expression.Variable(typeof(int)), value);
+                    var rewritten = {|#0:assign.Update(Expression.Property(target, "Id"), null, value)|};
+            """,
+            "BinaryExpression.Update");
+
+    [Fact]
     public Task FiresOnExpressionBind() =>
         Fires(
             """var binding = {|#0:Expression.Bind(typeof(Order).GetProperty("Id")!, Expression.Constant(7))|};""",
@@ -297,6 +357,25 @@ public class NoReflectionMemberWriteAnalyzerTests
             var variable = Expression.Variable(typeof(int));
                     var assign = Expression.Assign(variable, Expression.Constant(7));
             """);
+
+    [Fact]
+    public Task SilentOnMakeBinaryBuildingAComparison() =>
+        Silent(
+            """
+            var target = Expression.Parameter(typeof(Order));
+                    var equal = Expression.MakeBinary(ExpressionType.Equal, Expression.Property(target, "Id"), Expression.Constant(7));
+            """);
+
+    [Fact]
+    public Task SilentOnAnExpressionTreeAssignmentToAGenericVariable() =>
+        Verify.Silent(
+            """
+            public static class Variables
+            {
+                public static BinaryExpression Write<T>(T variable, Expression value) where T : ParameterExpression =>
+                    Expression.Assign(variable, value);
+            }
+            """ + Order);
 
     [Fact]
     public Task SilentOnEmittingAFieldLoad() =>

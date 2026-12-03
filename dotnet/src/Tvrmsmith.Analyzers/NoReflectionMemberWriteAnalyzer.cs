@@ -20,9 +20,10 @@ namespace Tvrmsmith.Analyzers;
 /// <c>PropertyDescriptor</c>; a property setter fetched through <c>SetMethod</c>,
 /// <c>GetSetMethod</c> or <c>Type.GetMethod("set_...")</c>; <c>Type.InvokeMember</c> with a write
 /// flag, or with flags it cannot read as a constant; <c>FormatterServices.PopulateObjectMembers</c>;
-/// an expression-tree assignment to a member, and <c>Expression.Bind</c>; <c>stfld</c> and
-/// <c>stsfld</c> emitted through <c>ILGenerator</c>; and an <c>[UnsafeAccessor]</c> to a field or
-/// a property setter.
+/// an expression-tree assignment to a member, built by a factory such as <c>Expression.Assign</c>,
+/// <c>MakeBinary</c> or <c>MakeUnary</c> or by rewriting a node with <c>Update</c>, and
+/// <c>Expression.Bind</c>; <c>stfld</c> and <c>stsfld</c> emitted through <c>ILGenerator</c>; and
+/// an <c>[UnsafeAccessor]</c> to a field or a property setter.
 /// </para>
 /// <para>
 /// A fetched setter that is only compared with null, by a constant null pattern, <c>==</c>,
@@ -123,9 +124,9 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             "Bind" when InheritsFrom(method.ContainingType, symbols.Expression) => "Expression.Bind",
             "Emit" when InheritsFrom(method.ContainingType, symbols.ILGenerator)
                 && EmittedFieldStore(invocation, symbols) is { } emit => emit,
-            _ when method.Name.EndsWith("Assign", StringComparison.Ordinal)
-                && InheritsFrom(method.ContainingType, symbols.Expression)
-                && MayAssignToAMember(invocation, symbols) => "Expression." + method.Name,
+            _ when InheritsFrom(method.ContainingType, symbols.Expression)
+                && MayBuildAMemberAssignment(method, invocation, symbols)
+                => method.ContainingType.Name + "." + method.Name,
             _ => null,
         };
     }
@@ -204,22 +205,66 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Whether the assignment's target may be a <c>MemberExpression</c>: one statically, or one
-    /// held in a variable of a base type such as <c>Expression</c>.
+    /// Whether an <c>Expression</c> method may build an assignment to a member: a factory named
+    /// for an assignment, such as <c>Assign</c>, <c>AddAssign</c>, <c>PreIncrementAssign</c> or
+    /// <c>AddAssignChecked</c>; <c>MakeBinary</c> and <c>MakeUnary</c> with a node type that may be
+    /// one; or the <c>Update</c> of a binary or unary node, whose node type is not known here.
     /// </summary>
-    private static bool MayAssignToAMember(IInvocationOperation? invocation, ReflectionSymbols symbols)
+    private static bool MayBuildAMemberAssignment(
+        IMethodSymbol method, IInvocationOperation? invocation, ReflectionSymbols symbols)
     {
+        var targetOrdinal = method.Name switch
+        {
+            _ when IsAssignmentName(method.Name) && method.IsStatic => 0,
+            "MakeBinary" or "MakeUnary" when method.IsStatic => 1,
+            "Update" when SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.BinaryExpression)
+                || SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.UnaryExpression) => 0,
+            _ => -1,
+        };
+        if (targetOrdinal < 0)
+        {
+            return false;
+        }
+
         if (invocation is null)
         {
             return true;
         }
 
-        var target = invocation.Arguments.FirstOrDefault() is { } argument
-            ? WithoutConversions(argument.Value).Type as INamedTypeSymbol
-            : null;
-        return target is not null
-            && (InheritsFrom(target, symbols.MemberExpression) || InheritsFrom(symbols.MemberExpression, target));
+        return (targetOrdinal == 0 || MayBeAnAssignmentNodeType(Argument(invocation, 0)))
+            && Argument(invocation, targetOrdinal) is { } target
+            && MayBeAMemberExpression(WithoutConversions(target).Type, symbols);
     }
+
+    private static bool IsAssignmentName(string name) =>
+        name.EndsWith("Assign", StringComparison.Ordinal) || name.EndsWith("AssignChecked", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether an <c>ExpressionType</c> argument may name an assignment. One with no constant value
+    /// cannot be shown not to, so it counts.
+    /// </summary>
+    private static bool MayBeAnAssignmentNodeType(IOperation? nodeType) =>
+        nodeType?.ConstantValue is not { HasValue: true, Value: { } value }
+        || EnumMemberName(nodeType.Type, value) is not { } name
+        || IsAssignmentName(name);
+
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> may be a <c>MemberExpression</c>: one statically,
+    /// one held as a base type such as <c>Expression</c>, or a type parameter none of whose class
+    /// constraints rules it out.
+    /// </summary>
+    private static bool MayBeAMemberExpression(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
+    {
+        ITypeParameterSymbol parameter => parameter.ConstraintTypes
+            .Where(constraint => constraint.TypeKind != TypeKind.Interface)
+            .All(constraint => MayBeAMemberExpression(constraint, symbols)),
+        INamedTypeSymbol named =>
+            InheritsFrom(named, symbols.MemberExpression) || InheritsFrom(symbols.MemberExpression, named),
+        _ => false,
+    };
+
+    private static IOperation? Argument(IInvocationOperation invocation, int ordinal) =>
+        invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == ordinal)?.Value;
 
     /// <summary>
     /// The emit that stores a field, named with its opcode, or null when the opcode is known to
@@ -261,10 +306,12 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         return MethodAccessorKinds.Contains(kind) && name.StartsWith(SetterPrefix, StringComparison.Ordinal);
     }
 
-    private static string? EnumMemberName(TypedConstant constant) =>
-        constant.Type?.GetMembers()
+    private static string? EnumMemberName(TypedConstant constant) => EnumMemberName(constant.Type, constant.Value);
+
+    private static string? EnumMemberName(ITypeSymbol? type, object? value) =>
+        type?.GetMembers()
             .OfType<IFieldSymbol>()
-            .FirstOrDefault(field => field.HasConstantValue && Equals(field.ConstantValue, constant.Value))?
+            .FirstOrDefault(field => field.HasConstantValue && Equals(field.ConstantValue, value))?
             .Name;
 
     /// <summary>
@@ -367,6 +414,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             FormatterServices = compilation.GetTypeByMetadataName("System.Runtime.Serialization.FormatterServices");
             Expression = compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression");
             MemberExpression = compilation.GetTypeByMetadataName("System.Linq.Expressions.MemberExpression");
+            BinaryExpression = compilation.GetTypeByMetadataName("System.Linq.Expressions.BinaryExpression");
+            UnaryExpression = compilation.GetTypeByMetadataName("System.Linq.Expressions.UnaryExpression");
             ILGenerator = compilation.GetTypeByMetadataName("System.Reflection.Emit.ILGenerator");
             OpCodes = compilation.GetTypeByMetadataName("System.Reflection.Emit.OpCodes");
             UnsafeAccessorAttribute =
@@ -391,6 +440,10 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol? Expression { get; }
 
         public INamedTypeSymbol? MemberExpression { get; }
+
+        public INamedTypeSymbol? BinaryExpression { get; }
+
+        public INamedTypeSymbol? UnaryExpression { get; }
 
         public INamedTypeSymbol? ILGenerator { get; }
 
