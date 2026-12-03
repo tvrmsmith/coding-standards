@@ -273,6 +273,71 @@ describe('lint-changed.sh --only dotnet', () => {
     }
   })
 
+  // The same route for the scoping property: under TreatAsLocalProperty a project could turn
+  // changed-files scoping back on and let hand-written marks silence rules in the hook's build.
+  test('a project that takes the scoping property back with TreatAsLocalProperty stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="TvrmsmithAnalyzersScopeToChanged">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <TvrmsmithAnalyzersScopeToChanged>true</TvrmsmithAnalyzersScopeToChanged>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'scoping on, locally')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public void M() { int x = 1; } }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /TVRMHOOK2/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // The guard arrives through CustomAfterMicrosoftCommonTargets, which a project body can assign
+  // too. Skipping it, the project can turn analyzers off and write the report the hook reads
+  // itself, so a report the guard did not vouch for has to be refused.
+  test('a project that skips the guard and writes its own report stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="RunAnalyzers">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <RunAnalyzers>false</RunAnalyzers>\n    <CustomAfterMicrosoftCommonTargets>none</CustomAfterMicrosoftCommonTargets>\n    <ErrorLog>$(TvrmsmithSarifPrefix).$(TargetFramework).sarif%2cversion=2.1</ErrorLog>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'guard skipped')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo { public void M() { try { } catch (System.Exception e) { throw e; } } }\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // Skipping the guard in one framework only leaves the other's report to read, so the guard's
+  // proof names every framework the project builds.
+  test('a project that skips the guard in one of its frameworks stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>\n    <CustomAfterMicrosoftCommonTargets Condition="\'$(TargetFramework)\' == \'netstandard2.0\'">none</CustomAfterMicrosoftCommonTargets>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'guard skipped for one framework')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public void M() { } public void N() { } }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    } finally {
+      f.cleanup()
+    }
+  })
+
   // The analyzer props inject their items before the project body, so the body can remove them.
   // The injected set here is a stand-in: the project removes it before csc could load it, and
   // the guard compares by path, not by what the files hold.

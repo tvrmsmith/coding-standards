@@ -40,5 +40,18 @@
            Text="This project sets TvrmsmithAnalyzersScopeToChanged through TreatAsLocalProperty, which would let changed-files scoping silence rules in the pre-commit hook's diagnostics build. Remove the override; a waiver is the only way to ask for an exception to a finding." />
     <Error Code="TVRMHOOK3" Condition="'@(_TvrmsmithMissingInjection)' != ''"
            Text="This project removes what the pre-commit hook injected for its diagnostics build: @(_TvrmsmithMissingInjection->'%(Filename)%(Extension)', ', '). The hook will not pass a compilation those analyzers did not inspect. Remove the Analyzer or EditorConfigFiles removal; a waiver is the only way to ask for an exception to a finding." />
+
+    <!--
+      The proof this guard ran, read by dotnet.sh beside the SARIF report. A project can skip the
+      whole file by assigning CustomAfterMicrosoftCommonTargets, and then write its own ErrorLog,
+      so a report alone proves nothing. Each line names a framework the project builds, this one
+      included, so an inner build the guard never reached is missing its proof rather than its
+      report going unread.
+    -->
+    <ItemGroup>
+      <_TvrmsmithGuardedFramework Include="$(TargetFramework);$(TargetFrameworks)" />
+    </ItemGroup>
+    <WriteLinesToFile Condition="'$(TvrmsmithSarifPrefix)' != '' and '$(TargetFramework)' != ''"
+                      File="$(TvrmsmithSarifPrefix).$(TargetFramework).guard" Lines="@(_TvrmsmithGuardedFramework)" Overwrite="true" />
   </Target>
 </Project>

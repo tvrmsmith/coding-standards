@@ -358,7 +358,11 @@ may already configure them.
 | `TreatWarningsAsErrors`, `WarningsNotAsErrors` | already harmless: the hook blocks on a warning |
 | removing the package reference | already harmless: the hook injects the DLL itself |
 | `<Analyzer Remove>` or `<EditorConfigFiles Remove>` of what the hook injected | `harness/diagnostics-pass.targets` fails the hook's diagnostics build |
+| assigning `CustomAfterMicrosoftCommonTargets`, which skips `harness/diagnostics-pass.targets`, in some frameworks or all | the targets file writes a proof beside each framework's report, naming every framework the project builds, and the hook refuses a report or framework with no proof |
 | `BannedSymbols.txt` | not a route: only RS0030 reads it, and no Tvrmsmith rule reads AdditionalFiles |
+
+What stays open is MSBuild code written against the hook itself, such as a project's own target
+that writes the proof. That is build logic a reviewer reads, not a setting.
 
 When one of these rules reaches the hook, `lint-changed` says a waiver is the only way to ask for
 an exception before it prints the waive command.

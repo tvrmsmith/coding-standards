@@ -248,7 +248,9 @@ build also passes `RunAnalyzers` and `RunAnalyzersDuringBuild` as `true`, so a p
 its analyzers off still reports to the hook. A project can take a global property back with
 `TreatAsLocalProperty`, or remove the injected analyzers from its body, so `diagnostics-pass.targets`
 fails that build when the analyzers would be skipped, scoping is back on, or an injected analyzer
-or severity file is missing, and the commit is refused.
+or severity file is missing, and the commit is refused. A project can also skip that file by
+assigning `CustomAfterMicrosoftCommonTargets`, so the file writes a proof beside each framework's
+report, and the hook refuses a report without one.
 
 Compile errors still block, as on the TypeScript side.
 
