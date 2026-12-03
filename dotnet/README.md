@@ -34,7 +34,9 @@ src/Tvrmsmith.Analyzers/
   CommentBlockLengthAnalyzer.cs              # TVRM0006
   NoAnonymousObjectComparisonAnalyzer.cs     # TVRM0007
   NoCommentsAnalyzer.cs                      # TVRM0008
-  NoAssertionInLoopAnalyzer.cs               # TVRM0009
+  NoReflectionMemberWriteAnalyzer.cs         # TVRM0009
+  TestProjectRecognition.cs                  # decides which compilations are test projects
+  NoAssertionInLoopAnalyzer.cs               # TVRM0010
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
   build/Tvrmsmith.Analyzers.props            # nupkg auto-import, for the published package
@@ -71,7 +73,8 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0006` | `comment-block-length` | a run of non-documentation comments over the line budget |
 | `TVRM0007` | `no-anonymous-object-comparison` | an anonymous-object subject compared with an anonymous-object expectation |
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
-| `TVRM0009` | `no-assertion-in-loop` | an assertion in a test method that runs once per iteration of a loop, outside an `AssertionScope` around the loop |
+| `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
+| `TVRM0010` | `no-assertion-in-loop` | an assertion in a test method that runs once per iteration of a loop, outside an `AssertionScope` around the loop |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
 
@@ -120,7 +123,15 @@ one `Should()`, which needs no scope. Otherwise it says to use an `AssertionScop
 to its `new { ... }`, the only other place C# can hold an anonymous type. It reads the declaration
 alone, so a bundle later reassigned from a projection of the same shape still reports.
 
-**`TVRM0009` is decided by three lists, so measurement can move it with one edit.** The lists
+**`TVRM0009` runs only in a test project, and `TestProjectRecognition.cs` alone decides what one
+is.** A compilation counts when it references a test framework (`xunit.core`, `xunit.v3.core`,
+`nunit.framework`, MSTest's `Microsoft.VisualStudio.TestPlatform.TestFramework` or `TUnit.Core`),
+or when a `.`-separated segment of its assembly name ends with `Test`, `Tests` or `Testing`, or
+starts with `Test` followed by an uppercase letter or a digit. The name half reaches the fixture
+and builder libraries that reference no framework; it is case-sensitive, so `Acme.Testimonials`,
+`Acme.Contest` and `Acme.Latest` stay out. Tightening the scope is an edit to that one file.
+
+**`TVRM0010` is decided by three lists, so measurement can move it with one edit.** The lists
 are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:
 
 - *Test method*: a method with an attribute that is, or derives from, `FactAttribute`,

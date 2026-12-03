@@ -55,8 +55,14 @@ public static class DiagnosticIds
     public const string NoComments = "TVRM0008";
 
     /// <summary>
+    /// <c>no-reflection-member-write</c>. Any reflection-based write to a property or field in a
+    /// test project.
+    /// </summary>
+    public const string NoReflectionMemberWrite = "TVRM0009";
+
+    /// <summary>
     /// <c>no-assertion-in-loop</c>. An assertion that runs once per iteration of a loop in a test
     /// method, outside an <c>AssertionScope</c> around the loop.
     /// </summary>
-    public const string NoAssertionInLoop = "TVRM0009";
+    public const string NoAssertionInLoop = "TVRM0010";
 }

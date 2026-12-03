@@ -192,7 +192,7 @@ and the failure names one of them. Use a parameterised test with one case per ro
 results and assert once.
 
 ```csharp
-// BAD. TVRM0009. The first non-positive age hides every later one.
+// BAD. TVRM0010. The first non-positive age hides every later one.
 foreach (var item in items)
 {
     item.Age.Should().BePositive();

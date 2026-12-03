@@ -136,13 +136,17 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
    itself, that a comment often justifies a workaround, and that what another agent needs to know
    belongs in a test. Core ESLint has only slices of it: `no-inline-comments` reaches trailing
    comments and `no-warning-comments` reaches TODO markers.
-9. `no-assertion-in-loop`, Roslyn only (`TVRM0009`). Catches an assertion that runs once per
-   iteration of a loop in a test method, because the first failing case stops the test and hides
-   the rest. The rewrite is a parameterised test with one case per row, or one assertion over the
-   collected results. An `AssertionScope` around the whole loop is exempt. `dotnet/README.md`
-   records how its scope is decided.
+9. `no-reflection-member-write`, Roslyn only (`TVRM0009`). Catches any reflection-based write to
+   a property or field, such as `PropertyInfo.SetValue` on an entity's `Id`, in a project
+   `dotnet/src/Tvrmsmith.Analyzers/TestProjectRecognition.cs` recognises as a test project. The
+   fix is to build the object through its real API or a test builder.
+10. `no-assertion-in-loop`, Roslyn only (`TVRM0010`). Catches an assertion that runs once per
+    iteration of a loop in a test method, because the first failing case stops the test and hides
+    the rest. The rewrite is a parameterised test with one case per row, or one assertion over the
+    collected results. An `AssertionScope` around the whole loop is exempt. `dotnet/README.md`
+    records how its scope is decided.
 
-Go needs three of the nine and no more. `testifylint` covers A2 and most of A5 on its own, which is
+Go needs three of the ten and no more. `testifylint` covers A2 and most of A5 on its own, which is
 why the Go half has one hand-written assertion rule where C# needed seven, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the

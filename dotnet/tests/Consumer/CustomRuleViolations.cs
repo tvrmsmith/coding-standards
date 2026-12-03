@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Xunit;
@@ -71,7 +72,18 @@ public class CustomRuleViolations
         page.Number.Should().Be(2); // the page number survives the round trip
     }
 
-    // TVRM0009 no-assertion-in-loop.
+    // TVRM0009 no-reflection-member-write.
+    [Fact]
+    public void NumberSetThroughReflection()
+    {
+        var page = new Page();
+
+        typeof(Page).GetProperty(nameof(Page.Number))!.SetValue(page, 2);
+
+        page.Number.Should().Be(2);
+    }
+
+    // TVRM0010 no-assertion-in-loop.
     [Fact]
     public void AssertedOncePerIteration()
     {

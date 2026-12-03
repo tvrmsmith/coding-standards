@@ -12,7 +12,7 @@ using Microsoft.CodeAnalysis.Text;
 namespace Tvrmsmith.Analyzers;
 
 /// <summary>
-/// TVRM0009 <c>no-assertion-in-loop</c>. An assertion that runs once per iteration of a loop in a
+/// TVRM0010 <c>no-assertion-in-loop</c>. An assertion that runs once per iteration of a loop in a
 /// test method stops at the first failing case and hides the rest.
 /// </summary>
 /// <remarks>

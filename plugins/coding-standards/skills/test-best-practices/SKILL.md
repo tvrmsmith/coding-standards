@@ -124,6 +124,26 @@ Three shapes produce it:
 
 ---
 
+## Test Setup
+
+### Never Write Members Through Reflection (custom rule)
+
+A test that sets a property or field through reflection, for example an entity's `Id` written with
+`PropertyInfo.SetValue`, builds an object the type's own API could never produce. The test then
+proves nothing about the objects the code actually creates, and it keeps passing after the real
+construction rules change.
+
+Build the object through its real API (a constructor, a factory, the operation that assigns the
+value) or a test builder instead.
+
+C# enforces this with `TVRM0009` in test projects. It covers every reflection write, not only
+`SetValue`: a setter fetched by reflection, `InvokeMember` with a write flag, expression-tree
+member assignments and setter calls, emitted field stores, `[UnsafeAccessor]` to a field or setter,
+and any of these APIs taken as a delegate. It blocks on changed lines through the pre-commit lint, and the only
+exception is a waiver through lint-changed.
+
+---
+
 ## Assertion Quick Reference
 
 | Scenario | Approach |
