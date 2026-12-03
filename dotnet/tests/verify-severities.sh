@@ -29,7 +29,7 @@ fail() { printf '\nFAIL: %s\n' "$1" >&2; exit 1; }
 
 # The ids tests/Consumer is written to violate, asserted identically by all three delivery
 # sections below. One list, so adding a rule cannot be half-wired into the verification.
-injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009)
+injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010)
 
 # Single source of truth for the assertion-library version lives in Directory.Build.props.
 aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVersion>.*/\1/p' \
@@ -40,6 +40,11 @@ aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVe
 xunit_version="$(sed -n 's/.*<XunitVersion>\(.*\)<\/XunitVersion>.*/\1/p' \
   "$dotnet_root/Directory.Build.props")"
 [ -n "$xunit_version" ] || fail "could not read XunitVersion from Directory.Build.props"
+
+# And for EF Core, which CustomRuleViolations.cs references so TVRM0010 has a migration to report.
+ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCoreVersion>.*/\1/p' \
+  "$dotnet_root/Directory.Build.props")"
+[ -n "$ef_version" ] || fail "could not read EntityFrameworkCoreVersion from Directory.Build.props"
 
 # The hook's diagnostics guard expects every DLL and globalconfig staged here to be injected, so
 # one an older layout left behind would refuse every commit. Staging has to clear it.
@@ -151,6 +156,7 @@ cat > "$twae/Twae.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
   </ItemGroup>
 </Project>
 EOF
@@ -237,6 +243,7 @@ cat > "$pkgconsumer/PkgConsumer.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
     <!-- No PrivateAssets here on purpose: developmentDependency=true in the nuspec should be
          what keeps this from leaking downstream. -->
     <PackageReference Include="Tvrmsmith.Analyzers" Version="$pkg_version" />
@@ -285,6 +292,7 @@ cat > "$scoped/Scoped.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
   </ItemGroup>
 </Project>
 EOF
@@ -317,10 +325,12 @@ printf '\n// touched\n' >> "$scoped/CustomRuleViolations.cs"
 one_changed="$(build_scoped)"
 grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
-# TVRM0009 ignores the config's severity lines, so it reports here only if the script's
-# changed-file mark reaches ChangedFileScope.
+# TVRM0009 and TVRM0010 ignore the config's severity lines, so each reports here only if the
+# script's changed-file mark reaches ChangedFileScope.
 grep -q 'warning TVRM0009' <<<"$one_changed" \
   || fail "TVRM0009 did not report on the modified file, so the scope script's mark never reached ChangedFileScope"
+grep -q 'warning TVRM0010' <<<"$one_changed" \
+  || fail "TVRM0010 did not report on the modified file, so the scope script's mark never reached ChangedFileScope"
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi

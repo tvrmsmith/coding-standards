@@ -33,6 +33,11 @@ internal static class Descriptors
     private const string TestBestPracticesSkill =
         "https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/test-best-practices/SKILL.md";
 
+    private const string MigrationCategory = "Tvrmsmith.Migrations";
+
+    private const string NoRawSqlInMigrationsDocs =
+        "https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0010-no-raw-sql-in-migrations";
+
 
     /// <summary>TVRM0001 — <c>combine-assertions-on-same-object</c>.</summary>
     public static readonly DiagnosticDescriptor CombineAssertionsOnSameObject = new(
@@ -231,5 +236,35 @@ internal static class Descriptors
             + "really creates. Build the object through its constructor, factory or a test "
             + "builder. An exception goes through the lint-changed waiver, not a suppression.",
         helpLinkUri: TestBestPracticesSkill + "#never-write-members-through-reflection-custom-rule",
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    /// <summary>TVRM0010 <c>no-raw-sql-in-migrations</c>.</summary>
+    /// <remarks>
+    /// The message is written for the coding agent that reads it. It names the model as the fix
+    /// and the waiver as the only exception, and says outright that another spelling of the same
+    /// SQL is reported too, because rewriting the call is the move an agent reaches for first.
+    /// </remarks>
+    public static readonly DiagnosticDescriptor NoRawSqlInMigrations = new(
+        id: DiagnosticIds.NoRawSqlInMigrations,
+        title: "Raw SQL in a migration needs a waiver",
+        messageFormat:
+            "Do not issue raw SQL from a migration. It escapes the EF Core model and the review a "
+            + "model change gets. Make the change in the model and let the migration be generated "
+            + "from it, or use a typed MigrationBuilder operation. If raw SQL is the only way, such "
+            + "as a row-level security policy or a data backfill, it needs a waiver a human "
+            + "approves. Calling Sql another way or building a SqlOperation by hand is reported too.",
+        category: MigrationCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description:
+            "A migration should be generated from the model, so every schema change is one a "
+            + "reviewer reads in the model. Raw SQL runs outside it: nothing in the model records a "
+            + "trigger, a policy or a backfill a migration added by hand. Reports a call to "
+            + "MigrationBuilder.Sql or an override of it, early or late bound, a reference to it as a "
+            + "method group, and the construction of a SqlOperation, a type derived from one or a "
+            + "type parameter constrained to one, wherever it is "
+            + "written, generated code included. Projects that do not reference EF Core's "
+            + "relational migrations are not analyzed.",
+        helpLinkUri: NoRawSqlInMigrationsDocs,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 }

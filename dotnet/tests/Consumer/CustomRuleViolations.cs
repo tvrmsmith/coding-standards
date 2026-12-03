@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Consumer;
@@ -113,6 +114,13 @@ public class CustomRuleViolations
 
         page.Number.Should().Be(2);
     }
+}
+
+// TVRM0010 no-raw-sql-in-migrations.
+public class AddAuditTrigger : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.Sql("CREATE TRIGGER audit AFTER INSERT ON Orders BEGIN SELECT 1; END");
 }
 
 public sealed class Page
