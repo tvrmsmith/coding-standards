@@ -110,6 +110,12 @@ tvrmsmith_comment_block_max_lines = 10
 # the rest, which the pre-commit lint still blocks on when the comment touches a changed line.
 dotnet_diagnostic.TVRM0008.severity = warning
 
+# TVRM0009 no-reflection-member-write: any reflection-based write to a property or field. It only
+# fires in a compilation TestProjectRecognition accepts as a test project, a test framework
+# reference or a test-named assembly segment. Warning like the rest, which the pre-commit lint
+# still blocks on when the write touches a changed line.
+dotnet_diagnostic.TVRM0009.severity = warning
+
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #
 # The 262 CA rules the .NET SDK ships *quiet*, minus 25 exclusions.
