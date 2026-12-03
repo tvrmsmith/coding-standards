@@ -18,7 +18,7 @@ namespace Tvrmsmith.Analyzers;
 /// </para>
 /// <para>
 /// A mark only silences an unchanged file when <c>TvrmsmithAnalyzersScopeToChanged</c> is
-/// <c>true</c>. The pre-commit hook passes it as a global <c>false</c> and fails its build when a
+/// <c>true</c>. The pre-commit hook passes it as a global <c>false</c> and refuses the commit when a
 /// project takes it back, so marks written by hand in a target repo silence nothing the hook builds.
 /// </para>
 /// </remarks>

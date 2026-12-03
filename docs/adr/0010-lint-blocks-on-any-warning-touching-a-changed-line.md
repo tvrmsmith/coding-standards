@@ -27,9 +27,11 @@ together, so identical reports count once.
 metadata is kept despite an `inSource` suppression, and its report says a waiver is the only way to
 ask for an exception. The hook's diagnostics pass forces `RunAnalyzers` and
 `RunAnalyzersDuringBuild` on, and fails when a project takes either back or removes the analyzers
-or severities the hook injected. It also refuses a report the guard did not vouch for, so a
-project that skips the guard is refused too. A project cannot switch the analyzers off there with
-configuration; only MSBuild code written against the hook could. See
+or severities the hook injected. It also refuses any framework the project builds that the guard
+did not vouch for, so a project that skips the guard, in one framework or all, is refused too. A
+project cannot switch the analyzers off there with configuration. What stays open is build logic
+aimed at the hook itself, such as a target that writes the guard's proof or a condition on the
+hook's own properties that keeps a changed file out of its compilation. See
 [issue 197](https://github.com/tvrmsmith/coding-standards/issues/197).
 
 An entry meaning the analysis never ran blocks whatever the diff says: C# `AD0001`, `CS8032`,
