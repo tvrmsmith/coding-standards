@@ -29,7 +29,7 @@ fail() { printf '\nFAIL: %s\n' "$1" >&2; exit 1; }
 
 # The ids tests/Consumer is written to violate, asserted identically by all three delivery
 # sections below. One list, so adding a rule cannot be half-wired into the verification.
-injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009)
+injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010)
 
 # Single source of truth for the assertion-library version lives in Directory.Build.props.
 aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVersion>.*/\1/p' \
@@ -41,7 +41,7 @@ xunit_version="$(sed -n 's/.*<XunitVersion>\(.*\)<\/XunitVersion>.*/\1/p' \
   "$dotnet_root/Directory.Build.props")"
 [ -n "$xunit_version" ] || fail "could not read XunitVersion from Directory.Build.props"
 
-# And for EF Core, which CustomRuleViolations.cs references so TVRM0009 has a migration to report.
+# And for EF Core, which CustomRuleViolations.cs references so TVRM0010 has a migration to report.
 ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCoreVersion>.*/\1/p' \
   "$dotnet_root/Directory.Build.props")"
 [ -n "$ef_version" ] || fail "could not read EntityFrameworkCoreVersion from Directory.Build.props"

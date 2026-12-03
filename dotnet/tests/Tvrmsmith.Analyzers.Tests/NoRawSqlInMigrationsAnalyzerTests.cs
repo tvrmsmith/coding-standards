@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Tvrmsmith.Analyzers.Tests;
 
-/// <summary>TVRM0009 <c>no-raw-sql-in-migrations</c>.</summary>
+/// <summary>TVRM0010 <c>no-raw-sql-in-migrations</c>.</summary>
 /// <remarks>
 /// Every snippet compiles against the real <c>Microsoft.EntityFrameworkCore.Relational</c>, because
 /// the rule is keyed on EF's own symbols and a stub could bind a shape EF never has. Each reported

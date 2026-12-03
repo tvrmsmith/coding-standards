@@ -23,7 +23,7 @@
          mirror. -->
     <XunitVersion>2.9.3</XunitVersion>
 
-    <!-- TVRM0009 binds to EF Core's relational migrations. Its tests compile against this version,
+    <!-- TVRM0010 binds to EF Core's relational migrations. Its tests compile against this version,
          and so do the three consumers tests/verify-severities.sh generates. tests/Consumer pins the
          same one in its own Directory.Packages.props, since it imports nothing from here. -->
     <EntityFrameworkCoreVersion>8.0.11</EntityFrameworkCoreVersion>

@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Tvrmsmith.Analyzers;
 
 /// <summary>
-/// TVRM0009 <c>no-raw-sql-in-migrations</c>. Raw SQL handed to an EF Core migration, in any of
+/// TVRM0010 <c>no-raw-sql-in-migrations</c>. Raw SQL handed to an EF Core migration, in any of
 /// the ways C# can hand it over.
 /// </summary>
 /// <remarks>
@@ -79,7 +79,7 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// The EF Core symbols that hand raw SQL to a migration. This is the rule's whole scope:
-    /// widening or narrowing what TVRM0009 reports is an edit here and nowhere else.
+    /// widening or narrowing what TVRM0010 reports is an edit here and nowhere else.
     /// </summary>
     private sealed class RawSqlEntryPoints
     {

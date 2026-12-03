@@ -33,7 +33,9 @@ src/Tvrmsmith.Analyzers/
   CommentBlockLengthAnalyzer.cs              # TVRM0006
   NoAnonymousObjectComparisonAnalyzer.cs     # TVRM0007
   NoCommentsAnalyzer.cs                      # TVRM0008
-  NoRawSqlInMigrationsAnalyzer.cs            # TVRM0009
+  NoReflectionMemberWriteAnalyzer.cs         # TVRM0009
+  TestProjectRecognition.cs                  # decides which compilations are test projects
+  NoRawSqlInMigrationsAnalyzer.cs            # TVRM0010
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
   build/Tvrmsmith.Analyzers.props            # nupkg auto-import, for the published package
@@ -70,7 +72,8 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0006` | `comment-block-length` | a run of non-documentation comments over the line budget |
 | `TVRM0007` | `no-anonymous-object-comparison` | an anonymous-object subject compared with an anonymous-object expectation |
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
-| `TVRM0009` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation` |
+| `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
+| `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation` |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
 
@@ -119,6 +122,14 @@ one `Should()`, which needs no scope. Otherwise it says to use an `AssertionScop
 to its `new { ... }`, the only other place C# can hold an anonymous type. It reads the declaration
 alone, so a bundle later reassigned from a projection of the same shape still reports.
 
+**`TVRM0009` runs only in a test project, and `TestProjectRecognition.cs` alone decides what one
+is.** A compilation counts when it references a test framework (`xunit.core`, `xunit.v3.core`,
+`nunit.framework`, MSTest's `Microsoft.VisualStudio.TestPlatform.TestFramework` or `TUnit.Core`),
+or when a `.`-separated segment of its assembly name ends with `Test`, `Tests` or `Testing`, or
+starts with `Test` followed by an uppercase letter or a digit. The name half reaches the fixture
+and builder libraries that reference no framework; it is case-sensitive, so `Acme.Testimonials`,
+`Acme.Contest` and `Acme.Latest` stay out. Tightening the scope is an edit to that one file.
+
 `tools/MeasureA5` is how the split above was decided rather than argued. It parses a target repo
 with Roslyn and counts each shape, including the sub-buckets that separate the legitimate
 conditional-assertion idioms from the rest.
@@ -127,7 +138,7 @@ conditional-assertion idioms from the rest.
 dotnet run --project tools/MeasureA5 -- <repo-root> [--sample N]
 ```
 
-### TVRM0009 no-raw-sql-in-migrations
+### TVRM0010 no-raw-sql-in-migrations
 
 Raw SQL in a migration escapes the model, and with it the review a model change gets: nothing in
 the model records a trigger, a policy or a backfill a migration added by hand. The rule is about

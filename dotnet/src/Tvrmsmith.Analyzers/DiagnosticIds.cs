@@ -55,8 +55,14 @@ public static class DiagnosticIds
     public const string NoComments = "TVRM0008";
 
     /// <summary>
+    /// <c>no-reflection-member-write</c>. Any reflection-based write to a property or field in a
+    /// test project.
+    /// </summary>
+    public const string NoReflectionMemberWrite = "TVRM0009";
+
+    /// <summary>
     /// <c>no-raw-sql-in-migrations</c>. Raw SQL handed to an EF Core migration: a call to
     /// <c>MigrationBuilder.Sql</c>, a reference to it, or a <c>SqlOperation</c> built by hand.
     /// </summary>
-    public const string NoRawSqlInMigrations = "TVRM0009";
+    public const string NoRawSqlInMigrations = "TVRM0010";
 }
