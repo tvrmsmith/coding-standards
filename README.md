@@ -156,9 +156,14 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
     the rest. The rewrite is a parameterised test with one case per row, or one assertion over the
     collected results. An `AssertionScope` around the whole loop is exempt. `dotnet/README.md`
     records how its scope is decided.
+13. `no-domain-static-helper`, Roslyn only (`TVRM0013`). In a domain project, recognised by an
+    assembly-name regex, reports each public static method that is not an extension method on a
+    type with no instance state or behaviour of its own or inherited. Constants, `static readonly`
+    fields and other static data, and pure extension-method classes, are exempt.
+    `dotnet/README.md` covers how the scope is decided.
 
-Go needs three of the twelve and no more. `testifylint` covers A2 and most of A5 on its own, which is
-why the Go half has one hand-written assertion rule where C# needed seven, and A4 has no Go shape
+Go needs three of the thirteen and no more. `testifylint` covers A2 and most of A5 on its own,
+which is why the Go half has one hand-written assertion rule where C# needed seven, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the
 rest of the rule tables.

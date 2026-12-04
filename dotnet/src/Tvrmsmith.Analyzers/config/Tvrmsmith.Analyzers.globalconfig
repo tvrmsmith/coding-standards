@@ -131,6 +131,17 @@ dotnet_diagnostic.TVRM0008.severity = warning
 #
 # TVRM0012 no-assertion-in-loop: an assertion in a loop in a test method stops at the first failing
 # case and hides the rest. An AssertionScope around the whole loop is exempt.
+#
+# TVRM0013 no-domain-static-helper: a public static helper in a domain project. A static class,
+# or any class, struct, record or interface with no instance state or behaviour of its own or
+# inherited, reported for each public static method that is not an extension method. Constants,
+# static readonly fields and other static data are exempt. It is the enforcement home for "Logic
+# lives with its data" in coding-standards/SKILL.md.
+#
+# A domain project is one whose assembly name matches the regex the analyzer holds as its default,
+# `(^|\.)Domain$`. The default lives in the analyzer alone; to tune it from measurement, a target
+# repo sets `tvrmsmith_domain_assembly_pattern` in its own global config, never a per-type
+# allowlist. See dotnet/README.md.
 
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #

@@ -184,3 +184,10 @@ public static class ApiResponseExtensions
 {
     public static ApiResponseAssertions<T> Should<T>(this ApiResponse<T> subject) => new(subject);
 }
+
+// TVRM0013 no-domain-static-helper. Every project that compiles this file is named *.Domain, so the
+// analyzer's default domain-project pattern applies.
+public static class PriceRules
+{
+    public static decimal Total(decimal net, decimal tax) => net + tax;
+}
