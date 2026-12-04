@@ -410,7 +410,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     /// when it runs it, through <c>Invoke</c>, or yields what can: a method, a delegate such as
     /// <c>CreateDelegate</c> returns, a method handle, a metadata token that
     /// <c>Module.ResolveMethod</c> turns back into the method, or a value whose type is not known
-    /// here. A name, a flag or a <see cref="System.Type"/> cannot lead back to it. Any other
+    /// here, which includes a name, since <c>GetMethod(name)</c> or <c>InvokeMember</c> finds the
+    /// setter by it. A flag, a count or a <see cref="System.Type"/> cannot lead back to it. Any other
     /// reflection object, such as a <c>ParameterInfo</c> whose <c>Member</c> is the setter, is
     /// followed to where it is used.
     /// </summary>
@@ -433,7 +434,6 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             || InheritsFrom(named, symbols.MethodBase)
             || InheritsFrom(named, symbols.Delegate) => ReadResult.Setter,
         INamedTypeSymbol named when named.IsValueType
-            || named.SpecialType == SpecialType.System_String
             || InheritsFrom(named, symbols.Type) => ReadResult.Metadata,
         INamedTypeSymbol => ReadResult.Reflection,
         _ => ReadResult.Setter,

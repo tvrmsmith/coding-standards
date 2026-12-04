@@ -81,6 +81,8 @@ public class NoReflectionMemberWriteAnalyzerTests
     [InlineData("""typeof(Order).Module.ResolveMethod({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.MetadataToken)!.Invoke(order, new object[] { 7 });""")]
     [InlineData("""if ({|#0:typeof(Order).GetProperty("Id")!.SetMethod|} is { ReturnParameter.Member: MethodInfo setter }) setter.Invoke(order, new object[] { 7 });""")]
     [InlineData("""var parameters = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetParameters();""")]
+    [InlineData("""typeof(Order).GetMethod({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name)!.Invoke(order, new object[] { 7 });""")]
+    [InlineData("""typeof(Order).InvokeMember({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.ReturnParameter.Member.Name, BindingFlags.InvokeMethod, null, order, new object[] { 7 });""")]
     public Task FiresOnAMemberOfTheSetterThatRunsOrHandsItOn(string body) =>
         Fires(body, "PropertyInfo.SetMethod");
 
