@@ -99,7 +99,7 @@ public class CustomRuleViolations
     [Fact]
     public void AssertedOncePerIteration()
     {
-        foreach (var number in new[] { 1, 2, 3 })
+        foreach (var number in new[] { 1, 2, 3, 4 })
         {
             number.Should().BePositive();
         }

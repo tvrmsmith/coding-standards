@@ -73,8 +73,8 @@ public static class DiagnosticIds
     public const string NoSubtypeBranching = "TVRM0011";
 
     /// <summary>
-    /// <c>no-assertion-in-loop</c>. An assertion that runs once per iteration of a loop in a test
-    /// method, outside an <c>AssertionScope</c> around the loop.
+    /// <c>no-assertion-in-loop</c>. A loop in a test method that asserts once per iteration,
+    /// outside an <c>AssertionScope</c> around the loop. Reported once per loop.
     /// </summary>
     public const string NoAssertionInLoop = "TVRM0012";
 
