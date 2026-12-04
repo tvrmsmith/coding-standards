@@ -565,10 +565,24 @@ public class NoReflectionMemberWriteAnalyzerTests
         Verify.InAssembly("Acme.Billing", referencesXunit: true, PropertyWrite, Write("PropertyInfo.SetValue"));
 
     /// <summary>
-    /// A builder or support library references no test framework, so it is not a test project
-    /// whatever it is named, and the builder the rule's message points to may write members.
+    /// A builder or support library references no test framework, but its name makes it part of
+    /// the tests, so a write the rule refuses in a test cannot move into the builder unwaived.
     /// </summary>
-    [Fact]
-    public Task SilentInALibraryWithATestNameThatReferencesNoTestFramework() =>
-        Verify.InAssembly("Acme.TestSupport", referencesXunit: false, UnmarkedPropertyWrite);
+    [Theory]
+    [InlineData("Acme.Billing.Tests")]
+    [InlineData("Acme.IntegrationTest")]
+    [InlineData("Acme.Testing")]
+    [InlineData("Acme.TestHelpers")]
+    [InlineData("Acme.TestSupport")]
+    [InlineData("Test")]
+    public Task FiresInAProjectWithATestNamedSegment(string assemblyName) =>
+        Verify.InAssembly(assemblyName, referencesXunit: false, PropertyWrite, Write("PropertyInfo.SetValue"));
+
+    [Theory]
+    [InlineData("Acme.Testimonials")]
+    [InlineData("Acme.Contest")]
+    [InlineData("Acme.Latest")]
+    [InlineData("Acme.tests")]
+    public Task SilentInAProjectWhoseNameOnlyLooksLikeATestName(string assemblyName) =>
+        Verify.InAssembly(assemblyName, referencesXunit: false, UnmarkedPropertyWrite);
 }

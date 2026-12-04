@@ -270,8 +270,8 @@ internal static class Descriptors
             + "MigrationBuilder.Sql or an override of it, early or late bound, a reference to it as a "
             + "method group, and the construction of a SqlOperation, a type derived from one or a "
             + "type parameter constrained to one, wherever it is "
-            + "written, generated code included. Projects that do not reference EF Core's "
-            + "relational migrations are not analyzed.",
+            + "written, generated code included. Test projects and projects that do not reference EF "
+            + "Core's relational migrations are not analyzed.",
         helpLinkUri: NoRawSqlInMigrationsDocs,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 
@@ -315,9 +315,8 @@ internal static class Descriptors
             + "as BeEquivalentTo or AllSatisfy, names every mismatch together. Each loop is reported "
             + "once, with its assertions as additional locations. An AssertionScope that encloses "
             + "the loop collects every failure, so it is exempt; one opened inside the loop body is "
-            + "not. A for loop with constant bounds, a foreach over an inline table of three or "
-            + "fewer items, and an assertion on the clock that guards a while or do poll's deadline are "
-            + "exempt.",
+            + "not. A for loop with constant bounds whose body never reads its counter, and an "
+            + "assertion on the clock that guards a while or do poll's deadline, are exempt.",
         helpLinkUri: SkillReferences + "dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule",
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 
@@ -335,8 +334,8 @@ internal static class Descriptors
             "Static imperative helpers pull behaviour away from the type it belongs to, so domain "
             + "invariants end up enforced by whoever remembers to call the helper. Constants, static "
             + "readonly fields and other static data, classes holding only extension methods, "
-            + "factories returning an Error or Result type, and helpers whose first parameter is an "
-            + "enum of the same project are exempt.",
+            + "and factories in an *Errors catalog that return an Error or Result type are exempt. A "
+            + "helper on an enum belongs in an extension method.",
         helpLinkUri: NoDomainStaticHelperDocs,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 }

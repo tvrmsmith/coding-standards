@@ -37,8 +37,9 @@ namespace Tvrmsmith.Analyzers;
 /// iteration's failure is collected before any is thrown. A scope opened inside the loop body is
 /// not exempt: it throws at the end of the first failing iteration and hides the rest just the
 /// same. A loop that runs a fixed count, <c>for (var i = 0; i &lt; N; i++)</c> with constant
-/// bounds, repeats rather than iterates cases and is not a loop here. Nor is a <c>foreach</c> over
-/// an inline table of at most <see cref="MaxInlineTableRows"/> rows. An assertion whose subject
+/// bounds and a body that never reads <c>i</c>, repeats rather than iterates cases and is not a
+/// loop here. A body that reads the counter, such as <c>actual[i]</c>, iterates cases, and an
+/// inline table in a <c>foreach</c> header is cases too, however short. An assertion whose subject
 /// reads one of <see cref="ClockMembers"/> guards a poll's deadline, and is not counted when the
 /// loop it repeats in is a <c>while</c> or <c>do</c>.
 /// </para>
@@ -83,10 +84,6 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
         "Microsoft.VisualStudio.TestTools.UnitTesting");
 
     private const string AssertTypeSuffix = "Assert";
-
-    /// <summary>The most rows an inline case table in a <c>foreach</c> header may have and still
-    /// read as a table rather than a collection under test.</summary>
-    private const int MaxInlineTableRows = 3;
 
     /// <summary>
     /// Members that read the current time, by containing type. An assertion whose subject reads one
@@ -384,7 +381,7 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
         node switch
         {
             CommonForEachStatementSyntax forEach =>
-                child == forEach.Statement && !IsSmallInlineTable(forEach.Expression) ? forEach : null,
+                child == forEach.Statement ? forEach : null,
             ForStatementSyntax forStatement =>
                 child != forStatement.Declaration
                 && !forStatement.Initializers.Contains(child)
@@ -398,7 +395,8 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
         };
 
     /// <summary>
-    /// <c>for (var i = 0; i &lt; N; i++)</c> with constant bounds: a repetition count, not cases.
+    /// <c>for (var i = 0; i &lt; N; i++)</c> with constant bounds and a body that never reads the
+    /// counter: a repetition count, not cases.
     /// </summary>
     private static bool IsFixedCount(
         ForStatementSyntax forStatement,
@@ -425,7 +423,24 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
         return tested.Identifier.ValueText == name
             && IncrementedName(incrementors[0]) == name
             && semanticModel.GetConstantValue(first, cancellationToken).HasValue
-            && semanticModel.GetConstantValue(bound, cancellationToken).HasValue;
+            && semanticModel.GetConstantValue(bound, cancellationToken).HasValue
+            && !BodyReadsCounter(forStatement, counter, semanticModel, cancellationToken);
+    }
+
+    private static bool BodyReadsCounter(
+        ForStatementSyntax forStatement,
+        VariableDeclaratorSyntax counter,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        var symbol = semanticModel.GetDeclaredSymbol(counter, cancellationToken);
+        return forStatement.Statement
+            .DescendantNodes()
+            .OfType<IdentifierNameSyntax>()
+            .Any(identifier => identifier.Identifier.ValueText == counter.Identifier.ValueText
+                && SymbolEqualityComparer.Default.Equals(
+                    semanticModel.GetSymbolInfo(identifier, cancellationToken).Symbol,
+                    symbol));
     }
 
     private static string? IncrementedName(ExpressionSyntax incrementor) =>
@@ -441,24 +456,6 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
                 RawKind: (int)SyntaxKind.PreIncrementExpression,
                 Operand: IdentifierNameSyntax operand,
             } => operand.Identifier.ValueText,
-            _ => null,
-        };
-
-    /// <summary>
-    /// A <c>foreach</c> over an array or collection expression written in its header, with at
-    /// most <see cref="MaxInlineTableRows"/> elements and no spread.
-    /// </summary>
-    private static bool IsSmallInlineTable(ExpressionSyntax collection) =>
-        InlineRowCount(collection.Unparenthesize()) is <= MaxInlineTableRows;
-
-    private static int? InlineRowCount(ExpressionSyntax collection) =>
-        collection switch
-        {
-            ImplicitArrayCreationExpressionSyntax array => array.Initializer.Expressions.Count,
-            ArrayCreationExpressionSyntax { Initializer: { } initializer } => initializer.Expressions.Count,
-            CollectionExpressionSyntax table when table.Elements.All(element => element is ExpressionElementSyntax) =>
-                table.Elements.Count,
-            CastExpressionSyntax cast => InlineRowCount(cast.Expression.Unparenthesize()),
             _ => null,
         };
 

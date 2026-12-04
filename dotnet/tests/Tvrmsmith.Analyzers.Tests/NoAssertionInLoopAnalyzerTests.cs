@@ -609,6 +609,38 @@ public class NoAssertionInLoopAnalyzerTests
             Loop(0, 1),
             Loop(2, 3));
 
+    /// <summary>
+    /// Constant bounds do not make a loop a repeat when its body reads the counter: indexing
+    /// expected and actual values by it walks cases.
+    /// </summary>
+    [Fact]
+    public Task FiresInAFixedCountLoopWhoseBodyReadsTheCounter() =>
+        Verify.Fires(
+            """
+            using Xunit;
+
+            public class ItemTests
+            {
+                private const int CaseCount = 3;
+
+                [Fact]
+                public void Pairwise(List<Item> actual, int[] expected)
+                {
+                    {|#0:for|} (var i = 0; i < 3; i++)
+                    {
+                        {|#1:actual[i].Age.Should().Be(expected[i])|};
+                    }
+
+                    {|#2:for|} (var i = 0; i < CaseCount; i++)
+                    {
+                        {|#3:Assert.Equal(expected[i], actual[i].Age)|};
+                    }
+                }
+            }
+            """,
+            Loop(0, 1),
+            Loop(2, 3));
+
     /// <summary>An assertion that reads the clock guards a poll's deadline; it checks no case.</summary>
     [Fact]
     public Task StaysSilentOnAPollsDeadlineGuard() =>
@@ -710,41 +742,12 @@ public class NoAssertionInLoopAnalyzerTests
             Loop(7, 8),
             Loop(9, 10));
 
-    /// <summary>A table of up to three rows written in the loop header reads as a case table.</summary>
-    [Fact]
-    public Task StaysSilentOnASmallInlineTable() =>
-        Verify.Silent(
-            """
-            using Xunit;
-
-            public class ItemTests
-            {
-                [Fact]
-                public void Tables()
-                {
-                    foreach (var age in new[] { 1, 2, 3 })
-                    {
-                        age.Should().BePositive();
-                    }
-
-                    foreach (var item in new Item[] { new() { Age = 1 }, new() { Age = 2 } })
-                    {
-                        Assert.True(item.Age > 0);
-                    }
-
-                    foreach (var name in (string[])["a", "b"])
-                    {
-                        name.Should().NotBeEmpty();
-                    }
-                }
-            }
-            """);
-
     /// <summary>
-    /// A fourth row, a spread, or a table kept in a variable is a collection under test.
+    /// A table written in the loop header is a case table however short: the first failing row
+    /// still hides the rest, so it reports like any other collection.
     /// </summary>
     [Fact]
-    public Task FiresOnALargerOrNonInlineTable() =>
+    public Task FiresOnAnInlineTableOfAnySize() =>
         Verify.Fires(
             """
             using Xunit;
@@ -754,27 +757,39 @@ public class NoAssertionInLoopAnalyzerTests
                 [Fact]
                 public void Tables(int[] more)
                 {
-                    {|#0:foreach|} (var age in new[] { 1, 2, 3, 4 })
+                    {|#0:foreach|} (var age in new[] { 1, 2, 3 })
                     {
                         {|#1:age.Should().BePositive()|};
                     }
 
-                    {|#2:foreach|} (var age in (int[])[1, .. more])
+                    {|#2:foreach|} (var item in new Item[] { new() { Age = 1 }, new() { Age = 2 } })
                     {
-                        {|#3:age.Should().BePositive()|};
+                        {|#3:Assert.True(item.Age > 0)|};
+                    }
+
+                    {|#4:foreach|} (var name in (string[])["a", "b"])
+                    {
+                        {|#5:name.Should().NotBeEmpty()|};
+                    }
+
+                    {|#6:foreach|} (var age in (int[])[1, .. more])
+                    {
+                        {|#7:age.Should().BePositive()|};
                     }
 
                     var ages = new[] { 1, 2 };
-                    {|#4:foreach|} (var age in ages)
+                    {|#8:foreach|} (var age in ages)
                     {
-                        {|#5:age.Should().BePositive()|};
+                        {|#9:age.Should().BePositive()|};
                     }
                 }
             }
             """,
             Loop(0, 1),
             Loop(2, 3),
-            Loop(4, 5));
+            Loop(4, 5),
+            Loop(6, 7),
+            Loop(8, 9));
 
     /// <summary>
     /// Scoped to test methods. A helper with a loop is not reported where it is declared, which

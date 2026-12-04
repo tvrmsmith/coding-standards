@@ -22,6 +22,10 @@ namespace Tvrmsmith.Analyzers;
 /// by a string at run time has no symbol for an analyzer to see.
 /// </para>
 /// <para>
+/// Test projects are skipped: a <c>Sql</c> call there stubs or verifies the builder, and runs no
+/// migration.
+/// </para>
+/// <para>
 /// The report lands where the SQL is written, not where a migration class is declared. A helper
 /// extension that wraps <c>Sql</c> reports once inside the helper, which is where its waiver
 /// belongs, and its callers stay silent.
@@ -47,7 +51,8 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
-            if (RawSqlEntryPoints.In(start.Compilation) is not { } entryPoints)
+            if (TestProjectRecognition.IsTestProject(start.Compilation)
+                || RawSqlEntryPoints.In(start.Compilation) is not { } entryPoints)
             {
                 return;
             }

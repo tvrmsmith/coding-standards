@@ -13,8 +13,12 @@
 
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Migrations/**" />
+    <ProjectReference Include="Migrations/Consumer.Migrations.csproj" />
   </ItemGroup>
 
 </Project>
