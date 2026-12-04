@@ -81,7 +81,7 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
 | `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation` |
 | `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
-| `TVRM0012` | `no-assertion-in-loop` | an assertion in a test method that runs once per iteration of a loop, outside an `AssertionScope` around the loop |
+| `TVRM0012` | `no-assertion-in-loop` | a loop in a test method that asserts once per iteration, outside an `AssertionScope` around the loop, reported once per loop |
 | `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
@@ -175,8 +175,8 @@ enum from another assembly, or one in a later parameter, does not exempt it. To 
 `-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`. It carries the `NotConfigurable` tag, so a
 waiver is its only exception; see "Rules that cannot be switched off".
 
-**`TVRM0012` is decided by three lists, so measurement can move it with one edit.** The lists
-are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:
+**`TVRM0012` is decided by named lists and constants, so measurement can move it with one edit.**
+They sit at the top of `NoAssertionInLoopAnalyzer.cs`:
 
 - *Test method*: a method with an attribute that is, or derives from, `FactAttribute`,
   `TheoryAttribute`, `TestAttribute`, `TestCaseAttribute`, `TestCaseSourceAttribute` or
@@ -190,9 +190,28 @@ are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:
   `*Assert` type in `Xunit`, `NUnit.Framework`, `NUnit.Framework.Legacy` or
   `Microsoft.VisualStudio.TestTools.UnitTesting`, the libraries `FAA0002` to `FAA0004` recognise.
 
-The exemption is an `AssertionScope` that encloses every loop the assertion runs in. One opened
-inside the loop body throws at the end of the first failing iteration, so it hides the later cases
-just as a bare assertion does, and it still reports. The parts of a loop that run once, a `foreach`
+- *Fixed count*: a `for` whose one declared counter starts at a constant, is compared with `<` or
+  `<=` against a constant and steps with `++`, such as `for (var i = 0; i < 3; i++)`. It repeats
+  an action rather than iterating cases, so it is not a loop to the rule. A loop around it still is.
+- *Inline table*: a `foreach` whose header holds an array creation or collection expression (a
+  cast around one included) of at most `MaxInlineTableRows`, three, elements and no spread. A table
+  kept in a variable first is a collection under test and still reports.
+- *Deadline guard*: an assertion in a `while` or `do` whose subject, the `.Should()` receiver or
+  a framework assert's arguments other than its message, reads a member in `ClockMembers`: `DateTime.Now` and `UtcNow`,
+  `DateTimeOffset.Now` and `UtcNow`, `Stopwatch.Elapsed`, `ElapsedMilliseconds` and
+  `ElapsedTicks`, `TimeProvider.GetUtcNow` and `GetLocalNow`. It checks the poll has not run out
+  of time, not a case, so it is not counted. Any other assertion in the same poll still reports,
+  and so does a clock check in a `for`, `foreach` or `ForEach`, which iterates cases.
+
+A loop is reported once, at its keyword (the method name for a `ForEach` call), with each
+assertion it repeats as an additional location, so a change that adds an assertion to an existing
+loop still touches the finding. An assertion belongs to the innermost loop it repeats in that no
+`AssertionScope` encloses, so nested loops that both assert report once each, and a local
+function called from two loops reports at both.
+
+The `AssertionScope` exemption is a scope that encloses every loop the assertion runs in. One
+opened inside the loop body throws at the end of the first failing iteration, so it hides the
+later cases just as a bare assertion does, and it still reports. The parts of a loop that run once, a `foreach`
 collection and a `for` initializer, are not inside it. A helper method that loops is not reported
 where it is declared, because it is not a test method, and neither is a lambda stored in a variable
 and called from a loop. `AllSatisfy` and xUnit's `Assert.All` collect every

@@ -129,8 +129,10 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # in the compiling assembly whose base is a class that is not a record, or from inside the
 # hierarchy itself. The behavior belongs on the base as a virtual or abstract member.
 #
-# TVRM0012 no-assertion-in-loop: an assertion in a loop in a test method stops at the first failing
-# case and hides the rest. An AssertionScope around the whole loop is exempt.
+# TVRM0012 no-assertion-in-loop: a loop in a test method that asserts on each iteration stops at
+# the first failing case and hides the rest. Reported once per loop. An AssertionScope around the
+# whole loop, a for loop with constant bounds, a foreach over an inline table of three or fewer
+# items, and a poll's deadline guard that reads the clock are exempt.
 #
 # TVRM0013 no-domain-static-helper: a public static helper in a domain project. A static class,
 # or any class, struct, record or interface with no instance state or behaviour of its own or
