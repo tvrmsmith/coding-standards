@@ -265,12 +265,12 @@ internal static class Descriptors
         isEnabledByDefault: true,
         description:
             "A migration should be generated from the model, so every schema change is one a "
-            + "reviewer reads in the model. Raw SQL runs outside it: nothing in the model records a "
-            + "trigger, a policy or a backfill a migration added by hand. Reports a call to "
+            + "reviewer reads in the model. Raw SQL runs outside it: nothing in the model records an "
+            + "index, a constraint or a policy a migration added by hand. Reports a call to "
             + "MigrationBuilder.Sql or an override of it, early or late bound, a reference to it as a "
             + "method group, and the construction of a SqlOperation, a type derived from one or a "
-            + "type parameter constrained to one, wherever it is "
-            + "written, generated code included. When the SQL is a constant it is classified, and "
+            + "type parameter constrained to one, and setting Sql on an "
+            + "operation that already exists, wherever it is written, generated code included. When the SQL is a constant it is classified, and "
             + "text holding only statements EF has no API for (functions, triggers, views, grants, "
             + "data changes, expression and partial indexes) is not reported. Test projects and "
             + "projects that do not reference EF Core's relational migrations are not analyzed.",

@@ -26,7 +26,8 @@ namespace Tvrmsmith.Analyzers;
 /// constant, the <c>sql</c> argument of a <c>Sql</c> call or the <c>Sql</c> a <c>new SqlOperation</c>
 /// initializer sets, <see cref="MigrationSqlStatements"/> classifies it, and text holding only
 /// statements with no EF API stays silent. Every other form reports, because its text cannot be
-/// read. Test projects are skipped: a <c>Sql</c> call there stubs or verifies the builder, and runs
+/// read. So does setting <c>Sql</c> on an operation that already exists, classified the same way
+/// when it assigns a constant, so a classified construction cannot be given other text later. Test projects are skipped: a <c>Sql</c> call there stubs or verifies the builder, and runs
 /// no migration.
 /// </para>
 /// <para>
@@ -79,6 +80,9 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
                 OperationKind.ObjectCreation,
                 OperationKind.DynamicObjectCreation,
                 OperationKind.TypeParameterObjectCreation);
+            start.RegisterOperationAction(
+                operation => ReportIf(entryPoints.SetsSql((IPropertyReferenceOperation)operation.Operation, out var statedSql), statedSql, operation),
+                OperationKind.PropertyReference);
         });
     }
 
@@ -109,12 +113,14 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
         private readonly INamedTypeSymbol _migrationBuilder;
         private readonly ImmutableArray<IMethodSymbol> _sqlMethods;
         private readonly INamedTypeSymbol _sqlOperation;
+        private readonly IPropertySymbol? _sqlProperty;
 
         private RawSqlEntryPoints(INamedTypeSymbol migrationBuilder, INamedTypeSymbol sqlOperation)
         {
             _migrationBuilder = migrationBuilder;
             _sqlMethods = migrationBuilder.GetMembers(SqlMethodName).OfType<IMethodSymbol>().ToImmutableArray();
             _sqlOperation = sqlOperation;
+            _sqlProperty = sqlOperation.GetMembers(SqlPropertyName).OfType<IPropertySymbol>().FirstOrDefault();
         }
 
         /// <summary>
@@ -187,6 +193,65 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
                     .LastOrDefault(assignment => assignment.Target is IPropertyReferenceOperation { Property.Name: SqlPropertyName })
                     ?.Value)
                 : null;
+
+        /// <summary>
+        /// Whether <paramref name="reference"/> sets <c>SqlOperation.Sql</c>, or an override of it,
+        /// on an operation that already exists, with <paramref name="statedSql"/> the constant text a
+        /// plain assignment sets. Setting it in the initializer of the operation's own construction
+        /// is read there instead, so a construction cannot be classified on text a later assignment
+        /// replaces.
+        /// </summary>
+        public bool SetsSql(IPropertyReferenceOperation reference, out string? statedSql)
+        {
+            statedSql = null;
+            if (!IsSqlProperty(reference.Property))
+            {
+                return false;
+            }
+
+            switch (reference.Parent)
+            {
+                case ISimpleAssignmentOperation assignment when assignment.Target == reference:
+                    if (assignment.Parent is IObjectOrCollectionInitializerOperation
+                        {
+                            Parent: IObjectCreationOperation or ITypeParameterObjectCreationOperation or IDynamicObjectCreationOperation,
+                        })
+                    {
+                        return false;
+                    }
+
+                    statedSql = ConstantString(assignment.Value);
+                    return true;
+                case IAssignmentOperation assignment:
+                    return assignment.Target == reference;
+                default:
+                    return IsDeconstructionTarget(reference);
+            }
+        }
+
+        private bool IsSqlProperty(IPropertySymbol property)
+        {
+            for (IPropertySymbol? current = property.OriginalDefinition; current is not null; current = current.OverriddenProperty)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current, _sqlProperty))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsDeconstructionTarget(IOperation reference)
+        {
+            var tuple = reference;
+            while (tuple.Parent is ITupleOperation parent)
+            {
+                tuple = parent;
+            }
+
+            return tuple.Parent is IDeconstructionAssignmentOperation deconstruction && deconstruction.Target == tuple;
+        }
 
         private static string? ConstantString(IOperation? value) =>
             value?.ConstantValue is { HasValue: true, Value: string text } ? text : null;

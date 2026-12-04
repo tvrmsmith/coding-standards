@@ -193,7 +193,7 @@ public class NoRawSqlInMigrationsAnalyzerTests
         Run("""
             public class TriggerOperation : SqlOperation
             {
-                public TriggerOperation(string sql) => Sql = sql;
+                public TriggerOperation(string sql) => [|Sql|] = sql;
             }
 
             public class LateBoundConstruction : Migration
@@ -251,7 +251,7 @@ public class NoRawSqlInMigrationsAnalyzerTests
                     where T : SqlOperation, new()
                 {
                     var operation = [|new T()|];
-                    operation.Sql = sql;
+                    [|operation.Sql|] = sql;
                     return operation;
                 }
             }
@@ -321,6 +321,7 @@ public class NoRawSqlInMigrationsAnalyzerTests
     [InlineData("CREATE INDEX IX_Orders_Customer ON Orders ((Data ->> 'customer'))")]
     [InlineData("CREATE UNIQUE INDEX IX_Orders_Open ON Orders (Number) WHERE Closed IS NULL")]
     [InlineData("-- backfill; then grant\n/* CREATE INDEX x ON y (z); */ UPDATE Orders SET Total = 0; GRANT SELECT ON Orders TO reporting;")]
+    [InlineData("/* outer /* inner */ CREATE INDEX x ON y (z); */ UPDATE Orders SET Total$Net = 0")]
     public Task SilentOnStatementsWithNoModelApi(string sql) => RunSql(sql, reported: false);
 
     [Theory]
@@ -329,6 +330,11 @@ public class NoRawSqlInMigrationsAnalyzerTests
     [InlineData("CREATE TRIGGER audit AFTER INSERT ON Orders BEGIN SELECT 1; END")]
     [InlineData("UPDATE Orders SET Note = 'unterminated")]
     [InlineData("-- nothing runs")]
+    [InlineData("UPDATE Orders SET Note = E'a\\'b'; CREATE INDEX IX_Orders_Total ON Orders (Total); UPDATE Orders SET Note = E'c\\'d'")]
+    [InlineData("UPDATE Orders SET Note = 'a\\'b'; CREATE INDEX IX_Orders_Total ON Orders (Total); UPDATE Orders SET Note = 'c\\'d'")]
+    [InlineData("UPDATE Orders SET Total$x$ = 0; CREATE INDEX IX_Orders_Total ON Orders (Total); UPDATE Orders SET Total$x$ = 0")]
+    [InlineData("UPDATE Orders SET Total = 0 /* /* */ ' */; CREATE INDEX IX_Orders_Total ON Orders (Total); UPDATE Orders SET Note = 'x' -- it's")]
+    [InlineData("UPDATE Orders SET Data['a]'] = '1'; CREATE INDEX IX_Orders_Total ON Orders (Total); UPDATE Orders SET Note = 'x' -- it's")]
     [InlineData("")]
     public Task FiresWhenTheStatementsCannotBePlaced(string sql) => RunSql(sql, reported: true);
 
@@ -363,6 +369,23 @@ public class NoRawSqlInMigrationsAnalyzerTests
                     migrationBuilder.Operations.Add(targetTyped);
                     migrationBuilder.Operations.Add([|new SqlOperation()|]);
                     migrationBuilder.Operations.Add([|new TriggerOperation { Sql = "GRANT SELECT ON Orders TO reporting" }|]);
+                }
+            }
+            """);
+
+    [Fact]
+    public Task FiresOnSqlSetOnAnOperationThatAlreadyExists() =>
+        Run("""
+            public class Reassigned : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder)
+                {
+                    var operation = new SqlOperation { Sql = "UPDATE Orders SET Total = 0" };
+                    [|operation.Sql|] = "CREATE INDEX IX_Orders_Total ON Orders (Total)";
+                    operation.Sql = "GRANT SELECT ON Orders TO reporting";
+                    [|operation.Sql|] += "; CREATE INDEX IX_Orders_Total ON Orders (Total)";
+                    ([|operation.Sql|], _) = ("CREATE INDEX IX_Orders_Total ON Orders (Total)", 0);
+                    migrationBuilder.Operations.Add(operation);
                 }
             }
             """);

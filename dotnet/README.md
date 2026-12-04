@@ -37,6 +37,7 @@ src/Tvrmsmith.Analyzers/
   NoReflectionMemberWriteAnalyzer.cs         # TVRM0009
   TestProjectRecognition.cs                  # decides which compilations are test projects
   NoRawSqlInMigrationsAnalyzer.cs            # TVRM0010
+  MigrationSqlStatements.cs                  # which migration SQL TVRM0010 reports
   NoSubtypeBranchingAnalyzer.cs              # TVRM0011, every C# subtype test
   SubtypeTestScope.cs                        # which subtype tests TVRM0011 reports
   NoAssertionInLoopAnalyzer.cs               # TVRM0012
@@ -192,9 +193,10 @@ dotnet run --project tools/MeasureA5 -- <repo-root> [--sample N]
 ### TVRM0010 no-raw-sql-in-migrations
 
 Raw SQL in a migration escapes the model, and with it the review a model change gets: nothing in
-the model records a trigger, a policy or a backfill a migration added by hand. The rule is about
-that concept, not about one method name, so it reports every way C# source can hand EF Core a raw
-statement:
+the model records an index, a constraint or a policy a migration added by hand. The rule is about
+that concept, not about one method name, so it finds every way C# source can hand EF Core a raw
+statement. Where a form states its SQL as a constant, the text then decides whether it reports, as
+the classification below describes:
 
 | Form | Reported at |
 |---|---|
@@ -204,20 +206,24 @@ statement:
 | a late-bound call to `Sql` through `dynamic`, on a `dynamic` receiver or with a `dynamic` argument | the call |
 | `new SqlOperation { Sql = ... }`, target-typed `new()` included | the construction |
 | `new` of any type derived from `SqlOperation`, or `new T()` with `T` constrained to one | the construction |
+| `Sql` set on an operation that already exists: assigned, compounded or deconstructed into | the `Sql` it sets |
 
 Every raw statement a migration runs is a `SqlOperation`, and source that names it can produce one
-only by calling `Sql` or by constructing the operation, so those rows cover the concept. Reflection
+only by calling `Sql` or by constructing the operation, so those rows cover the concept. Setting
+`Sql` afterwards replaces the text a construction was classified on, so it is checked too. Reflection
 is the one route left open: a method or type named by a string at run time has no symbol an
 analyzer can see, so `GetMethod("Sql")` or `Activator.CreateInstance` is a review matter. A helper extension
 that wraps `Sql` reports once, inside the helper, because that is where the SQL is written and where
 its waiver belongs; the migrations calling the helper stay silent.
 
 Of those, it reports only SQL the EF model could express, and SQL it cannot place. Where the
-source states the text as a constant (the `sql` argument of a `Sql` call, or the `Sql` that a
-`new SqlOperation { ... }` initializer sets), `MigrationSqlStatements.cs` classifies it:
+source states the text as a constant (the `sql` argument of a `Sql` call, the `Sql` that a
+`new SqlOperation { ... }` initializer sets, or the `Sql` a plain assignment sets),
+`MigrationSqlStatements.cs` classifies it:
 
 1. The text is split into statements at each `;` outside a `'string'`, a `"quoted"` or
-   `[bracketed]` name, a `$tag$` dollar-quoted body and a comment. Comments are dropped.
+   `[bracketed]` name, a `$tag$` dollar-quoted body and a comment. Comments are dropped, and
+   block comments nest.
 2. A statement has no EF API when its leading words, ignoring case, are in
    `NoModelApiStatements`: `CREATE [OR REPLACE] FUNCTION`, `CREATE [OR REPLACE] TRIGGER`,
    `CREATE [OR REPLACE] VIEW`, `CREATE MATERIALIZED VIEW`, `DROP FUNCTION`, `DROP TRIGGER`,
@@ -229,8 +235,9 @@ source states the text as a constant (the `sql` argument of a `Sql` call, or the
    Anything else reports. That covers the statements the model can express (`CREATE INDEX` on
    plain columns, `DROP INDEX`, a check constraint added or dropped, `CREATE EXTENSION`, a column
    alter of type, default or nullability). It also covers whatever the classifier does not
-   recognise, such as a row-level security policy, along with empty text and text that ends
-   inside a quote or a comment.
+   recognise, such as a row-level security policy, along with empty text, text that ends
+   inside a quote or a comment, and text holding a quote whose end it cannot find safely: an
+   `E'...'` escape string, a string with a backslash, or a bracket holding a quote or a comment.
 
 When unsure, it reports. A text mixing a backfill with a `CREATE INDEX` reports. A function or
 trigger body written between `BEGIN` and `END` without dollar quotes splits at its inner `;` into

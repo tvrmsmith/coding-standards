@@ -15,9 +15,11 @@ namespace Tvrmsmith.Analyzers;
 /// dollar-quoted body and a comment. It is silent only when every statement is in
 /// <see cref="NoModelApiStatements"/> or is an expression or partial index. Anything else reports,
 /// whether the model can express it (an index, a check constraint, an extension, a column alter)
-/// or the classifier does not recognise it, as does text that is empty or ends inside a quote or
-/// a comment. So a function or trigger body written between <c>BEGIN</c> and <c>END</c> without
-/// dollar quotes splits into fragments and reports.
+/// or the classifier does not recognise it, as does text that is empty, ends inside a quote or
+/// a comment, or holds a quote whose end it cannot find safely: an <c>E'...'</c> escape string, a
+/// string with a backslash, or a bracket holding a quote or a comment. So a function or trigger
+/// body written between <c>BEGIN</c> and <c>END</c> without dollar quotes splits into fragments and
+/// reports.
 /// </para>
 /// <para>
 /// This file holds the lists: narrowing or widening which statements count as having no EF API
@@ -179,7 +181,8 @@ internal static class MigrationSqlStatements
 
     /// <summary>
     /// The tokens of <paramref name="sql"/> with comments dropped, or <see langword="null"/> when
-    /// it ends inside a string, a quoted identifier, a dollar-quoted body or a block comment.
+    /// it ends inside a string, a quoted identifier, a dollar-quoted body or a block comment, or
+    /// holds a quote whose end cannot be found safely.
     /// </summary>
     private static List<Token>? Tokenize(string sql)
     {
@@ -205,7 +208,8 @@ internal static class MigrationSqlStatements
 
     /// <summary>
     /// The token at <paramref name="start"/>, <see langword="null"/> for whitespace or a comment,
-    /// and the index after it, which is <c>-1</c> when it never closes.
+    /// and the index after it, which is <c>-1</c> when the token never closes or its end cannot be
+    /// found safely.
     /// </summary>
     private static (Token? Token, int Next) Read(string sql, int start)
     {
@@ -228,31 +232,79 @@ internal static class MigrationSqlStatements
 
         if (IsWordChar(c))
         {
-            var end = start;
-            while (end < sql.Length && IsWordChar(sql[end]))
-            {
-                end++;
-            }
-
-            return (new Token(TokenKind.Name, sql.Substring(start, end - start)), end);
+            return Word(sql, start);
         }
 
         return c switch
         {
-            '/' when At(sql, start + 1, '*') => Enclosed(sql, start, 2, "*/", kind: null),
-            '\'' => Enclosed(sql, start, 1, "'", TokenKind.Literal),
+            '/' when At(sql, start + 1, '*') => (null, BlockCommentEnd(sql, start)),
+            '\'' => Unescaped(Enclosed(sql, start, 1, "'", TokenKind.Literal), "\\"),
             '"' => Enclosed(sql, start, 1, "\"", TokenKind.Name),
-            '[' => Enclosed(sql, start, 1, "]", TokenKind.Name),
+            '[' => Unescaped(Enclosed(sql, start, 1, "]", TokenKind.Name), "'", "\"", "$", "--", "/*"),
             _ => (new Token(TokenKind.Symbol, c.ToString()), start + 1),
         };
     }
 
     /// <summary>
-    /// The span from <paramref name="start"/> through the first <paramref name="close"/> after the
-    /// opening <paramref name="openLength"/> characters, as a token of <paramref name="kind"/>, or
-    /// none when <paramref name="kind"/> is <see langword="null"/>.
+    /// The name or keyword at <paramref name="start"/>. After its first character a name may hold
+    /// <c>$</c>, so <c>a$b$</c> is one name and opens no dollar-quoted body. A lone <c>E</c> before a
+    /// quote opens an escape string, where <c>\'</c> does not close it, so it cannot be read.
     /// </summary>
-    private static (Token? Token, int Next) Enclosed(string sql, int start, int openLength, string close, TokenKind? kind)
+    private static (Token? Token, int Next) Word(string sql, int start)
+    {
+        var end = start + 1;
+        while (end < sql.Length && (IsWordChar(sql[end]) || sql[end] == '$'))
+        {
+            end++;
+        }
+
+        var word = sql.Substring(start, end - start);
+        return word is "E" or "e" && At(sql, end, '\'') ? (null, -1) : (new Token(TokenKind.Name, word), end);
+    }
+
+    /// <summary>
+    /// <paramref name="read"/>, or unreadable when its text holds any of <paramref name="hazards"/>:
+    /// a string with a backslash may have ended at an escaped quote, and a bracket holding a quote
+    /// or a comment is an array subscript whose <c>]</c> may sit inside it.
+    /// </summary>
+    private static (Token? Token, int Next) Unescaped((Token? Token, int Next) read, params string[] hazards) =>
+        read.Token is { } token && hazards.Any(hazard => token.Text.IndexOf(hazard, 1, StringComparison.Ordinal) >= 0)
+            ? (null, -1)
+            : read;
+
+    /// <summary>
+    /// The index after the block comment opening at <paramref name="start"/>, or <c>-1</c> when it
+    /// never closes. Block comments nest, as both PostgreSQL and SQL Server read them.
+    /// </summary>
+    private static int BlockCommentEnd(string sql, int start)
+    {
+        var depth = 0;
+        for (var i = start; i + 1 < sql.Length; i++)
+        {
+            if (sql[i] == '/' && sql[i + 1] == '*')
+            {
+                depth++;
+                i++;
+            }
+            else if (sql[i] == '*' && sql[i + 1] == '/')
+            {
+                depth--;
+                i++;
+                if (depth == 0)
+                {
+                    return i + 1;
+                }
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The span from <paramref name="start"/> through the first <paramref name="close"/> after the
+    /// opening <paramref name="openLength"/> characters, as a token of <paramref name="kind"/>.
+    /// </summary>
+    private static (Token? Token, int Next) Enclosed(string sql, int start, int openLength, string close, TokenKind kind)
     {
         var end = sql.IndexOf(close, start + openLength, StringComparison.Ordinal);
         if (end < 0)
@@ -261,7 +313,7 @@ internal static class MigrationSqlStatements
         }
 
         var next = end + close.Length;
-        return (kind is { } tokenKind ? new Token(tokenKind, sql.Substring(start, next - start)) : null, next);
+        return (new Token(kind, sql.Substring(start, next - start)), next);
     }
 
     /// <summary>
