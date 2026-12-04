@@ -146,7 +146,8 @@ but a flag, a number, an enum or a `Type` is followed to where it is used: a ref
 as `ReturnParameter`, whose `Member` leads back to the setter, a name, or an array or struct that
 may hold either, such as `Name.ToCharArray()`. It stays silent only when it ends in a flag, a
 number, an enum or a `Type`, and a call along the way that may copy the value into an argument,
-such as `Name.CopyTo(...)`, reports.
+such as `Name.CopyTo(...)`, reports. So does a read that returns by reference, such as
+`Name.GetPinnableReference()`: the reference reaches the whole name, not one `char`.
 **`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
 A domain project is one whose assembly name matches a regex. The default, `(^|\.)Domain$`, lives
 only in `NoDomainStaticHelperAnalyzer.cs`; it matches `Domain` and any name ending in `.Domain`,

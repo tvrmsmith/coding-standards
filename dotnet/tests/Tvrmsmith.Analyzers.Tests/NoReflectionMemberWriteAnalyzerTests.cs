@@ -88,6 +88,7 @@ public class NoReflectionMemberWriteAnalyzerTests
     [InlineData("""var buffer = new char[6]; var copied = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.TryCopyTo(buffer);""")]
     [InlineData("""foreach (var rune in {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.EnumerateRunes()) { }""")]
     [InlineData("""var parameters = new ParameterInfo[1]; {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetParameters().CopyTo(parameters, 0);""")]
+    [InlineData("""ref readonly char first = ref {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.GetPinnableReference();""")]
     public Task FiresOnAMemberOfTheSetterThatRunsOrHandsItOn(string body) =>
         Fires(body, "PropertyInfo.SetMethod");
 

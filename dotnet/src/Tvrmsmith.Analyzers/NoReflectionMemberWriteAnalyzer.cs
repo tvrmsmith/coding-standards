@@ -410,9 +410,11 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     /// What reading <paramref name="member"/> of a fetched setter, or of a value followed from it,
     /// yields. A read keeps the setter when it runs it, through <c>Invoke</c>, or yields what can: a
     /// method, a delegate such as <c>CreateDelegate</c> returns, a method handle, a metadata token
-    /// that <c>Module.ResolveMethod</c> turns back into the method, or a value whose type is not
-    /// known here. Only a flag, a number, an enum or a <see cref="System.Type"/> ends the trail. Any
-    /// other value is followed to where it is used: a reflection object such as a
+    /// that <c>Module.ResolveMethod</c> turns back into the method, a value whose type is not known
+    /// here, or a reference such as <c>Name.GetPinnableReference()</c> returns, from which unsafe
+    /// code rebuilds the whole name. Only a flag, a number, an enum or a <see cref="System.Type"/>
+    /// returned by value ends the trail. Any other value is followed to where it is used: a
+    /// reflection object such as a
     /// <c>ParameterInfo</c>, whose <c>Member</c> is the setter; a name, which <c>GetMethod(name)</c>
     /// or <c>InvokeMember</c> turns back into the setter; and an array or a struct, which may hold
     /// either, such as the <c>char[]</c> of <c>Name.ToCharArray()</c>.
@@ -420,6 +422,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     private static ReadResult Classify(ISymbol member, ITypeSymbol? type, ReflectionSymbols symbols)
     {
         if (member.Name is "MetadataToken"
+            || ReturnsByReference(member)
             || (member.Name == "Invoke" && InheritsFrom(member.ContainingType, symbols.MethodBase)))
         {
             return ReadResult.Setter;
@@ -427,6 +430,13 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
         return ClassifyType(type, symbols);
     }
+
+    private static bool ReturnsByReference(ISymbol member) => member switch
+    {
+        IMethodSymbol method => method.RefKind != RefKind.None,
+        IPropertySymbol property => property.RefKind != RefKind.None,
+        _ => false,
+    };
 
     private static ReadResult ClassifyType(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
     {
@@ -441,7 +451,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     };
 
     /// <summary>
-    /// Whether a value of <paramref name="type"/> holds nothing but itself: <c>void</c>, a
+    /// Whether a value of <paramref name="type"/>, copied, holds nothing but itself: <c>void</c>, a
     /// <c>bool</c>, a <c>char</c>, a number or an enum.
     /// </summary>
     private static bool IsScalar(INamedTypeSymbol type) =>
