@@ -160,7 +160,8 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
 13. `no-domain-static-helper`, Roslyn only (`TVRM0013`). In a domain project, recognised by an
     assembly-name regex, reports each public static method that is not an extension method on a
     type with no instance state or behaviour of its own or inherited. Constants, `static readonly`
-    fields and other static data, and pure extension-method classes, are exempt.
+    fields and other static data, pure extension-method classes, factories returning an `Error` or
+    `Result` type, and helpers whose first parameter is an enum of the same project are exempt.
     `dotnet/README.md` covers how the scope is decided.
 
 Go needs three of the thirteen and no more. `testifylint` covers A2 and most of A5 on its own,

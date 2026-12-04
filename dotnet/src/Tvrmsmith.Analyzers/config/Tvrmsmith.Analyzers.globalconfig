@@ -137,11 +137,12 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # TVRM0013 no-domain-static-helper: a public static helper in a domain project. A static class,
 # or any class, struct, record or interface with no instance state or behaviour of its own or
 # inherited, reported for each public static method that is not an extension method. Constants,
-# static readonly fields and other static data are exempt. It is the enforcement home for "Logic
-# lives with its data" in coding-standards/SKILL.md.
+# static readonly fields and other static data are exempt, as are methods returning an Error or
+# Result type and methods whose first parameter is an enum of the same project. It is the
+# enforcement home for "Logic lives with its data" in coding-standards/SKILL.md.
 #
-# A domain project is one whose assembly name matches the regex the analyzer holds as its default,
-# `(^|\.)Domain$`. The default lives in the analyzer alone; to tune it from measurement, a target
+# By default a domain project is one whose assembly name has a `Domain` segment, `(^|\.)Domain(\.|$)`,
+# and is not a test name. The default lives in the analyzer alone; to tune it from measurement, a target
 # repo sets `tvrmsmith_domain_assembly_pattern` in its own global config, never a per-type
 # allowlist. See dotnet/README.md.
 
