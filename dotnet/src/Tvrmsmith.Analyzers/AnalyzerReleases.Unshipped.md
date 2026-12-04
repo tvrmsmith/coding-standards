@@ -17,3 +17,4 @@ TVRM0009 | Tvrmsmith.Tests | Warning | NoReflectionMemberWriteAnalyzer, [Documen
 TVRM0010 | Tvrmsmith.Migrations | Warning | NoRawSqlInMigrationsAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0010-no-raw-sql-in-migrations)
 TVRM0011 | Tvrmsmith.Design | Warning | NoSubtypeBranchingAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0011-no-subtype-branching)
 TVRM0012 | Tvrmsmith.Assertions | Warning | NoAssertionInLoopAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/test-best-practices/references/dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule)
+TVRM0013 | Tvrmsmith.Design | Warning | NoDomainStaticHelperAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/coding-standards/SKILL.md#logic-lives-with-its-data)

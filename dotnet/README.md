@@ -40,6 +40,7 @@ src/Tvrmsmith.Analyzers/
   NoSubtypeBranchingAnalyzer.cs              # TVRM0011, every C# subtype test
   SubtypeTestScope.cs                        # which subtype tests TVRM0011 reports
   NoAssertionInLoopAnalyzer.cs               # TVRM0012
+  NoDomainStaticHelperAnalyzer.cs            # TVRM0013
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
   build/Tvrmsmith.Analyzers.props            # nupkg auto-import, for the published package
@@ -80,6 +81,7 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation` |
 | `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
 | `TVRM0012` | `no-assertion-in-loop` | an assertion in a test method that runs once per iteration of a loop, outside an `AssertionScope` around the loop |
+| `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
 
@@ -135,6 +137,23 @@ or when a `.`-separated segment of its assembly name ends with `Test`, `Tests` o
 starts with `Test` followed by an uppercase letter or a digit. The name half reaches the fixture
 and builder libraries that reference no framework; it is case-sensitive, so `Acme.Testimonials`,
 `Acme.Contest` and `Acme.Latest` stay out. Tightening the scope is an edit to that one file.
+**`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
+A domain project is one whose assembly name matches a regex. The default, `(^|\.)Domain$`, lives
+only in `NoDomainStaticHelperAnalyzer.cs`; it matches `Domain` and any name ending in `.Domain`,
+and so leaves out `Acme.Domain.Tests`, where static test builders are legitimate. To widen or
+narrow it, a target repo sets `tvrmsmith_domain_assembly_pattern` in its own global config; the
+curated globalconfig deliberately does not restate the default, so there is one owner. A missing,
+blank or invalid value falls back to the default. The holder is judged on symbols, not syntax: a
+`static` class, or any class, struct, record or interface with no instance member other than
+constructors and nested types, declared or inherited from a base type below `object`. So a
+sealed class with a private constructor cannot dodge it, and `Order : Entity` with a static
+factory stays silent because it inherits its state. Each public static method that is not an
+extension method is reported on its own name, with the type's name as a second location, so
+adding a helper or making a type public or static blocks the commit and editing an unrelated line
+of a legacy helper does not. Constants, `static readonly` fields and every other static field or
+property are exempt whatever their type, as are extension methods and static abstract or virtual
+interface members. To measure the whole backlog rather than the changed lines, build with
+`-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`.
 
 **`TVRM0012` is decided by three lists, so measurement can move it with one edit.** The lists
 are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:

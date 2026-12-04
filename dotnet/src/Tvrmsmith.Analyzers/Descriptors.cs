@@ -43,6 +43,8 @@ internal static class Descriptors
     private const string NoSubtypeBranchingDocs =
         "https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0011-no-subtype-branching";
 
+    private const string NoDomainStaticHelperDocs =
+        "https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/coding-standards/SKILL.md#logic-lives-with-its-data";
 
     /// <summary>TVRM0001 — <c>combine-assertions-on-same-object</c>.</summary>
     public static readonly DiagnosticDescriptor CombineAssertionsOnSameObject = new(
@@ -309,4 +311,21 @@ internal static class Descriptors
             + "that encloses the loop collects every failure, so it is exempt; one opened inside "
             + "the loop body is not.",
         helpLinkUri: SkillReferences + "dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule");
+
+    /// <summary>TVRM0013 <c>no-domain-static-helper</c>.</summary>
+    public static readonly DiagnosticDescriptor NoDomainStaticHelper = new(
+        id: DiagnosticIds.NoDomainStaticHelper,
+        title: "Public static helper in a domain project",
+        messageFormat:
+            "'{0}' is a public static helper in a domain project; put this behaviour on the type it "
+            + "belongs to or on a value object",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description:
+            "Static imperative helpers pull behaviour away from the type it belongs to, so domain "
+            + "invariants end up enforced by whoever remembers to call the helper. Constants, static "
+            + "readonly fields and other static data, and classes holding only extension methods "
+            + "are exempt.",
+        helpLinkUri: NoDomainStaticHelperDocs);
 }

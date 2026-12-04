@@ -77,4 +77,10 @@ public static class DiagnosticIds
     /// method, outside an <c>AssertionScope</c> around the loop.
     /// </summary>
     public const string NoAssertionInLoop = "TVRM0012";
+
+    /// <summary>
+    /// <c>no-domain-static-helper</c>. A public static method that is not an extension method, on a
+    /// static helper type in a domain project.
+    /// </summary>
+    public const string NoDomainStaticHelper = "TVRM0013";
 }
