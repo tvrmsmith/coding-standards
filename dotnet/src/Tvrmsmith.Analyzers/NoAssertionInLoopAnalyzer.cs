@@ -154,24 +154,20 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            counted.Add(assertion.Span);
             var loops = new HashSet<SyntaxNode>();
             CollectUnscopedLoops(assertion, null, walk, loops);
-            if (IsDeadlineGuard(invocation, context.SemanticModel, context.CancellationToken))
+            var exemptPolls = IsDeadlineGuard(invocation, context.SemanticModel, context.CancellationToken)
+                ? loops.RemoveWhere(IsPoll)
+                : 0;
+
+            // A guard exempt from its poll does not stand for assertions nested in it, such as an
+            // Assert.All lambda's; they are judged on their own.
+            if (exemptPolls == 0)
             {
-                loops.RemoveWhere(IsPoll);
+                counted.Add(assertion.Span);
             }
 
-            foreach (var loop in loops)
-            {
-                if (!assertionsByLoop.TryGetValue(loop, out var assertions))
-                {
-                    assertions = new List<Location>();
-                    assertionsByLoop.Add(loop, assertions);
-                }
-
-                assertions.Add(assertion.GetLocation());
-            }
+            AddToLoops(assertionsByLoop, loops, assertion.GetLocation());
         }
 
         foreach (var entry in assertionsByLoop.OrderBy(entry => entry.Key.SpanStart))
@@ -180,6 +176,23 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
                 Descriptors.NoAssertionInLoop,
                 LoopHead(entry.Key).GetLocation(),
                 entry.Value));
+        }
+    }
+
+    private static void AddToLoops(
+        Dictionary<SyntaxNode, List<Location>> assertionsByLoop,
+        IEnumerable<SyntaxNode> loops,
+        Location assertion)
+    {
+        foreach (var loop in loops)
+        {
+            if (!assertionsByLoop.TryGetValue(loop, out var assertions))
+            {
+                assertions = new List<Location>();
+                assertionsByLoop.Add(loop, assertions);
+            }
+
+            assertions.Add(assertion);
         }
     }
 

@@ -689,12 +689,26 @@ public class NoAssertionInLoopAnalyzerTests
                         {|#8:Assert.True(items.Dequeue().Age > 0, $"at {DateTime.Now}")|};
                     }
                 }
+
+                [Fact]
+                public void UntilAllPositive(List<Item> items, DateTime deadline)
+                {
+                    {|#9:while|} (items.Count > 0)
+                    {
+                        Assert.All(items, item =>
+                        {
+                            Assert.True(DateTime.UtcNow < deadline);
+                            {|#10:Assert.True(item.Age > 0)|};
+                        });
+                    }
+                }
             }
             """,
             Loop(0, 1),
             Loop(2, 3),
             Loop(4, 5, 6),
-            Loop(7, 8));
+            Loop(7, 8),
+            Loop(9, 10));
 
     /// <summary>A table of up to three rows written in the loop header reads as a case table.</summary>
     [Fact]
