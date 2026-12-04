@@ -178,11 +178,12 @@ They sit at the top of `NoAssertionInLoopAnalyzer.cs`:
 - *Inline table*: a `foreach` whose header holds an array creation or collection expression (a
   cast around one included) of at most `MaxInlineTableRows`, three, elements and no spread. A table
   kept in a variable first is a collection under test and still reports.
-- *Deadline guard*: an assertion whose subject, the `.Should()` receiver or any argument of a
-  framework assert, reads a member in `ClockMembers`: `DateTime.Now` and `UtcNow`,
+- *Deadline guard*: an assertion in a `while` or `do` whose subject, the `.Should()` receiver or
+  a framework assert's arguments other than its message, reads a member in `ClockMembers`: `DateTime.Now` and `UtcNow`,
   `DateTimeOffset.Now` and `UtcNow`, `Stopwatch.Elapsed`, `ElapsedMilliseconds` and
   `ElapsedTicks`, `TimeProvider.GetUtcNow` and `GetLocalNow`. It checks the poll has not run out
-  of time, not a case, so it is not counted. Any other assertion in the same poll still reports.
+  of time, not a case, so it is not counted. Any other assertion in the same poll still reports,
+  and so does a clock check in a `for`, `foreach` or `ForEach`, which iterates cases.
 
 A loop is reported once, at its keyword (the method name for a `ForEach` call), with each
 assertion it repeats as an additional location, so a change that adds an assertion to an existing

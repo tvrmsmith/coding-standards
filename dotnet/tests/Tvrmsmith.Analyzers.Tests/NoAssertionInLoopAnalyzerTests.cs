@@ -629,13 +629,20 @@ public class NoAssertionInLoopAnalyzerTests
                         stopwatch.Elapsed.Should().BeLessThan(timeout);
                         Assert.True(DateTimeOffset.Now < deadline, "the poll timed out");
                     }
+
+                    do
+                    {
+                        Assert.True(DateTime.UtcNow < deadline);
+                    }
+                    while (!done());
                 }
             }
             """);
 
     /// <summary>
-    /// A poll that also checks what it read is still reported, for that assertion alone, and a
-    /// time compared against nothing but the item is a case.
+    /// A poll that also checks what it read is still reported, for that assertion alone. A time
+    /// checked in a loop over cases is a case, even against the clock, and a clock read in an
+    /// assert's message does not make what it checks a guard.
     /// </summary>
     [Fact]
     public Task FiresOnAPollsOtherAssertionsAndOnTimesThatAreCases() =>
@@ -663,10 +670,31 @@ public class NoAssertionInLoopAnalyzerTests
                         {|#3:stamp.Should().BeBefore(deadline)|};
                     }
                 }
+
+                [Fact]
+                public void Expiries(List<DateTime> expiries)
+                {
+                    {|#4:foreach|} (var expiry in expiries)
+                    {
+                        {|#5:Assert.True(expiry > DateTime.UtcNow)|};
+                        {|#6:(DateTime.UtcNow - expiry).Should().BeNegative()|};
+                    }
+                }
+
+                [Fact]
+                public void UntilEmptyWithStampedMessage(Queue<Item> items)
+                {
+                    {|#7:while|} (items.Count > 0)
+                    {
+                        {|#8:Assert.True(items.Dequeue().Age > 0, $"at {DateTime.Now}")|};
+                    }
+                }
             }
             """,
             Loop(0, 1),
-            Loop(2, 3));
+            Loop(2, 3),
+            Loop(4, 5, 6),
+            Loop(7, 8));
 
     /// <summary>A table of up to three rows written in the loop header reads as a case table.</summary>
     [Fact]

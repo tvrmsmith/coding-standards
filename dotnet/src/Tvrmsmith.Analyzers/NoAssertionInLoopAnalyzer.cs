@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 namespace Tvrmsmith.Analyzers;
@@ -38,7 +39,8 @@ namespace Tvrmsmith.Analyzers;
 /// same. A loop that runs a fixed count, <c>for (var i = 0; i &lt; N; i++)</c> with constant
 /// bounds, repeats rather than iterates cases and is not a loop here. Nor is a <c>foreach</c> over
 /// an inline table of at most <see cref="MaxInlineTableRows"/> rows. An assertion whose subject
-/// reads one of <see cref="ClockMembers"/> is a poll or deadline guard and is not counted.
+/// reads one of <see cref="ClockMembers"/> guards a poll's deadline, and is not counted when the
+/// loop it repeats in is a <c>while</c> or <c>do</c>.
 /// </para>
 /// <para>
 /// The scope is decided by the named sets and constants at the top of the class, so tightening
@@ -100,6 +102,19 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
             ["System.TimeProvider"] = ImmutableHashSet.Create(StringComparer.Ordinal, "GetUtcNow", "GetLocalNow"),
         }.ToImmutableDictionary(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Parameters of a framework assert that carry its failure message rather than what it checks:
+    /// xUnit's <c>userMessage</c>, NUnit's <c>message</c>, <c>getExceptionMessage</c> and
+    /// <c>args</c>, MSTest's <c>message</c> and <c>parameters</c>.
+    /// </summary>
+    private static readonly ImmutableHashSet<string> AssertMessageParameterNames = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "userMessage",
+        "message",
+        "getExceptionMessage",
+        "args",
+        "parameters");
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.NoAssertionInLoop);
@@ -134,8 +149,7 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
             }
 
             var assertion = WholeAssertion(invocation);
-            if (counted.Exists(span => span.Contains(assertion.Span))
-                || IsDeadlineGuard(invocation, context.SemanticModel, context.CancellationToken))
+            if (counted.Exists(span => span.Contains(assertion.Span)))
             {
                 continue;
             }
@@ -143,6 +157,10 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
             counted.Add(assertion.Span);
             var loops = new HashSet<SyntaxNode>();
             CollectUnscopedLoops(assertion, null, walk, loops);
+            if (IsDeadlineGuard(invocation, context.SemanticModel, context.CancellationToken))
+            {
+                loops.RemoveWhere(IsPoll);
+            }
 
             foreach (var loop in loops)
             {
@@ -259,8 +277,9 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Is <paramref name="assertion"/> a poll or deadline guard, one whose subject reads the clock?
-    /// The subject is a <c>.Should()</c> receiver, or every argument of a framework assert.
+    /// Is <paramref name="assertion"/> a deadline guard, one whose subject reads the clock? The
+    /// subject is a <c>.Should()</c> receiver, or the arguments of a framework assert other than
+    /// its message. A guard is exempt only in a poll, see <see cref="IsPoll"/>.
     /// </summary>
     private static bool IsDeadlineGuard(
         InvocationExpressionSyntax assertion,
@@ -269,12 +288,30 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
     {
         IEnumerable<SyntaxNode> subjects = assertion.IsShouldInvocation(semanticModel, cancellationToken)
             ? assertion.ShouldReceiver() is { } receiver ? new[] { receiver } : Array.Empty<SyntaxNode>()
-            : assertion.ArgumentList.Arguments;
+            : AssertedArguments(assertion, semanticModel, cancellationToken);
 
         return subjects
             .SelectMany(subject => subject.DescendantNodesAndSelf())
             .Any(node => node is IdentifierNameSyntax && ReadsTheClock(node, semanticModel, cancellationToken));
     }
+
+    private static IEnumerable<SyntaxNode> AssertedArguments(
+        InvocationExpressionSyntax assertion,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken) =>
+        semanticModel.GetOperation(assertion, cancellationToken) is IInvocationOperation invocation
+            ? invocation.Arguments
+                .Where(argument => !argument.IsImplicit
+                    && argument.Parameter is { } parameter
+                    && !AssertMessageParameterNames.Contains(parameter.Name))
+                .Select(argument => argument.Syntax)
+            : Array.Empty<SyntaxNode>();
+
+    /// <summary>
+    /// A poll waits in a <c>while</c> or <c>do</c> until a condition holds; a loop over cases is a
+    /// <c>for</c>, <c>foreach</c> or <c>ForEach</c>.
+    /// </summary>
+    private static bool IsPoll(SyntaxNode loop) => loop is WhileStatementSyntax or DoStatementSyntax;
 
     private static bool ReadsTheClock(SyntaxNode name, SemanticModel semanticModel, CancellationToken cancellationToken) =>
         semanticModel.GetSymbolInfo(name, cancellationToken).Symbol is { ContainingType: { } type } member

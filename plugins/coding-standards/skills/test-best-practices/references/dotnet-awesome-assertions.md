@@ -220,8 +220,8 @@ first failing iteration.
 Three shapes are not case loops and are exempt: a fixed-count `for` with constant bounds, such as
 `for (var i = 0; i < 3; i++)`, which repeats an action; a `foreach` over an inline table of three
 or fewer items written in its header, such as `foreach (var age in new[] { 1, 2, 3 })`; and a
-poll's deadline guard, an assertion whose subject reads the clock, such as
-`DateTime.UtcNow.Should().BeBefore(deadline)` inside a `while` that waits.
+poll's deadline guard, an assertion whose subject reads the clock inside a `while` or `do` that
+waits, such as `DateTime.UtcNow.Should().BeBefore(deadline)`.
 
 ## Audit Trail Pattern
 

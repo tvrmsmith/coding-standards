@@ -316,7 +316,8 @@ internal static class Descriptors
             + "once, with its assertions as additional locations. An AssertionScope that encloses "
             + "the loop collects every failure, so it is exempt; one opened inside the loop body is "
             + "not. A for loop with constant bounds, a foreach over an inline table of three or "
-            + "fewer items, and an assertion on the clock that guards a poll's deadline are exempt.",
+            + "fewer items, and an assertion on the clock that guards a while or do poll's deadline are "
+            + "exempt.",
         helpLinkUri: SkillReferences + "dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule",
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 
