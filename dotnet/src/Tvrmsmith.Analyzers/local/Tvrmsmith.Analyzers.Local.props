@@ -118,10 +118,20 @@
     -p:TvrmsmithAnalyzersScopeToChanged=false turns it off for one build, which is how you see the
     whole standing backlog. The script is best-effort: outside git, or with no dotnet-visible git,
     it prints nothing, the item stays empty and the build behaves exactly as it did before.
+
+    A rule tagged NotConfigurable ignores the config's severity lines, so it scopes itself through
+    ChangedFileScope instead, which reads the property below through CompilerVisibleProperty and
+    the marks the script writes. The pre-commit hook passes the property as a global false and
+    refuses the commit when a project takes it back, so marks written by hand in a target repo cannot
+    silence such a rule there.
   -->
   <PropertyGroup>
     <TvrmsmithAnalyzersScopeToChanged Condition="'$(TvrmsmithAnalyzersScopeToChanged)' == ''">true</TvrmsmithAnalyzersScopeToChanged>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(TvrmsmithAnalyzersEnabled)' == 'true'">
+    <CompilerVisibleProperty Include="TvrmsmithAnalyzersScopeToChanged" />
+  </ItemGroup>
 
   <Target Name="TvrmsmithScopeAnalyzersToChangedFiles" BeforeTargets="CoreCompile"
           DependsOnTargets="TvrmsmithYieldSonarToTarget"

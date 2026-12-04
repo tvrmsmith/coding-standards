@@ -1,7 +1,8 @@
 <!--
   Points the compiler's SARIF log at one file per target framework, for harness/linters/dotnet.sh.
 
-  Imported through CustomAfterMicrosoftCommonTargets, which is evaluated after the project body.
+  Imported through diagnostics-pass.targets, itself imported through CustomAfterMicrosoftCommonTargets,
+  which is evaluated after the project body.
   The Props hook the analyzers use is too early: a single-targeted project sets TargetFramework
   in its own body, so at Props time the name below would expand to nothing.
 

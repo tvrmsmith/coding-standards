@@ -224,6 +224,209 @@ describe('lint-changed.sh --only dotnet', () => {
     }
   })
 
+  // RunAnalyzers=false in a project would silence every analyzer, so nothing would be left to
+  // block or waive. CA2200 is an SDK analyzer that warns by default, unlike CS0219, which the
+  // compiler reports with analyzers off, so it shows the hook forced them back on.
+  test('a project with RunAnalyzers=false still reports analyzer warnings on a staged line', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <RunAnalyzers>false</RunAnalyzers>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'analyzers off')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo { public void M() { try { } catch (System.Exception e) { throw e; } } }\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stdout, /CA2200/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // TreatAsLocalProperty lets a project assign the properties the hook passes globally, so forcing
+  // them is not enough on its own: the diagnostics build has to refuse rather than report clean.
+  test('a project that takes RunAnalyzers back with TreatAsLocalProperty stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="RunAnalyzers">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <RunAnalyzers>false</RunAnalyzers>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'analyzers off, locally')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo { public void M() { try { } catch (System.Exception e) { throw e; } } }\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /TVRMHOOK1/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // The same route for the scoping property: under TreatAsLocalProperty a project could turn
+  // changed-files scoping back on and let hand-written marks silence rules in the hook's build.
+  test('a project that takes the scoping property back with TreatAsLocalProperty stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="TvrmsmithAnalyzersScopeToChanged">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <TvrmsmithAnalyzersScopeToChanged>true</TvrmsmithAnalyzersScopeToChanged>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'scoping on, locally')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public void M() { int x = 1; } }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /TVRMHOOK2/)
+      assert.match(stderr, /waiver is the only way/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // The guard arrives through CustomAfterMicrosoftCommonTargets, which a project body can assign
+  // too. Skipping it, the project can turn analyzers off and write the report the hook reads
+  // itself, so a report the guard did not vouch for has to be refused.
+  test('a project that skips the guard and writes its own report stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="RunAnalyzers">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <RunAnalyzers>false</RunAnalyzers>\n    <CustomAfterMicrosoftCommonTargets>none</CustomAfterMicrosoftCommonTargets>\n    <ErrorLog>$(TvrmsmithSarifPrefix).$(TargetFramework).sarif%2cversion=2.1</ErrorLog>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'guard skipped')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo { public void M() { try { } catch (System.Exception e) { throw e; } } }\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /no report the hook's diagnostics guard vouched for came from net8\.0/)
+      assert.match(stderr, /waiver is the only way/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // Skipping the guard in one framework only leaves the other's report to read, so the guard's
+  // proof names every framework the project builds.
+  test('a project that skips the guard in one of its frameworks stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>\n    <CustomAfterMicrosoftCommonTargets Condition="\'$(TargetFramework)\' == \'netstandard2.0\'">none</CustomAfterMicrosoftCommonTargets>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'guard skipped for one framework')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public void M() { } public void N() { } }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // An inner build sees TargetFramework as a global, so TargetFrameworks set only when it is empty
+  // hides the other frameworks from the guard's list. The skipped framework writes no report
+  // either, so only the frameworks the project declares can say it was built at all.
+  test('a project that hides a framework from the guard and skips it there stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFrameworks Condition="\'$(TargetFramework)\' == \'\'">net8.0;netstandard2.0</TargetFrameworks>\n    <CustomAfterMicrosoftCommonTargets Condition="\'$(TargetFramework)\' == \'netstandard2.0\'">none</CustomAfterMicrosoftCommonTargets>\n  </PropertyGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'one framework hidden from the guard')
+      writeFileSync(
+        join(f.repo, 'src', 'Foo.cs'),
+        'public class Foo {\n#if NETSTANDARD2_0\n  public void M() { int x = 1; }\n#endif\n}\n',
+      )
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /no report the hook's diagnostics guard vouched for came from netstandard2\.0/)
+      assert.match(stderr, /waiver is the only way/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // A repo that already runs Sonar gets ours stood aside by the analyzer props, so its own Sonar
+  // is the only one that reports. That removal is the props' own, not the project silencing the
+  // hook, and must not read as one: the build gets past the guard, their Sonar inspects the
+  // change and blocks it on its own finding, reported once. A copy of the staged DLL at another
+  // path is a real Sonar the props cannot tell from a package reference.
+  test('a repo with its own Sonar gets past the guard and its Sonar blocks the commit', { skip: (missing && `no ${missing} on PATH`) || (!existsSync(analyzerProps) && 'no staged analyzers') }, () => {
+    const f = fixture()
+    try {
+      const own = join(f.root, 'own-sonar')
+      mkdirSync(own)
+      writeFileSync(join(own, 'SonarAnalyzer.CSharp.dll'), readFileSync(join(dirname(analyzerProps), 'SonarAnalyzer.CSharp.dll')))
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        `<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>\n  <ItemGroup>\n    <Analyzer Include="${join(own, 'SonarAnalyzer.CSharp.dll')}" />\n  </ItemGroup>\n</Project>\n`,
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'own sonar')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public int M() => 1; }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.doesNotMatch(stderr, /TVRMHOOK3/)
+      assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.equal(stdout.match(/S3903:/g)?.length, 1, `expected one Sonar finding, not two\nstdout:\n${stdout}`)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  // The analyzer props inject their items before the project body, so the body can remove them.
+  // The injected set here is a stand-in: the project removes it before csc could load it, and
+  // the guard compares by path, not by what the files hold.
+  test('a project that removes the injected analyzers and severities stops the commit', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      const injected = join(f.root, 'injected')
+      mkdirSync(injected)
+      writeFileSync(join(injected, 'Injected.Analyzers.dll'), '')
+      writeFileSync(join(injected, 'Injected.globalconfig'), 'is_global = true\n')
+      f.localProps = join(injected, 'Injected.props')
+      writeFileSync(
+        f.localProps,
+        '<Project>\n  <ItemGroup>\n    <Analyzer Include="$(MSBuildThisFileDirectory)Injected.Analyzers.dll" />\n    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)Injected.globalconfig" />\n  </ItemGroup>\n</Project>\n',
+      )
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>\n  <ItemGroup>\n    <Analyzer Remove="@(Analyzer)" />\n    <EditorConfigFiles Remove="@(EditorConfigFiles)" />\n  </ItemGroup>\n</Project>\n',
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'injection removed')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public void M() { int x = 1; } }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 1, `expected the commit to be refused\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stderr, /TVRMHOOK3.*Injected\.Analyzers\.dll/)
+      assert.match(stderr, /TVRMHOOK3.*Injected\.globalconfig/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
   // The staged content and the working-tree content of the same file disagree. MSBuild compiles
   // disk and the commit carries the index, so intent decision 3 refuses the commit rather than
   // reporting on code it does not contain. The file is on disk here, so the build set is not

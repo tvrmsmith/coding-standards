@@ -1,0 +1,70 @@
+<!--
+  The targets lint-changed.sh's C# branch imports into its diagnostics pass (pass 2), through
+  CustomAfterMicrosoftCommonTargets, which is evaluated after the project body.
+
+  The pass passes RunAnalyzers, RunAnalyzersDuringBuild and TvrmsmithAnalyzersScopeToChanged as
+  global properties, and the analyzer props inject the analyzers and their severities as items.
+  Neither holds against the project being built: `<Project TreatAsLocalProperty="...">` lets it
+  assign a global property, and an `<Analyzer Remove>` or `<EditorConfigFiles Remove>` in its body
+  runs after the props. Any of those would silence the analyzers in this build alone, leaving no
+  finding to block and none to waive. So the guard reads what CoreCompile is about to get, and
+  fails the build when it is not what the hook asked for.
+-->
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)errorlog.props" />
+
+  <!--
+    The analyzer directory comes from the process environment rather than from
+    $(CustomAfterMicrosoftCommonProps): a project can assign that property, but not the variable.
+    Everything bootstrap staged there is expected: each DLL as an Analyzer, each globalconfig as
+    an EditorConfigFiles entry. A directory with none of them injects nothing, so it expects nothing.
+  -->
+  <PropertyGroup>
+    <_TvrmsmithHookAnalyzerProps>$([System.Environment]::GetEnvironmentVariable('CustomAfterMicrosoftCommonProps'))</_TvrmsmithHookAnalyzerProps>
+    <_TvrmsmithHookAnalyzerDir Condition="'$(_TvrmsmithHookAnalyzerProps)' != ''">$([System.IO.Path]::GetDirectoryName('$(_TvrmsmithHookAnalyzerProps)'))/</_TvrmsmithHookAnalyzerDir>
+  </PropertyGroup>
+
+  <Target Name="TvrmsmithGuardDiagnosticsPass" BeforeTargets="CoreCompile" DependsOnTargets="_ComputeSkipAnalyzers"
+          Condition="'$(Language)' == 'C#'">
+    <ItemGroup>
+      <_TvrmsmithMissingInjection Include="$(_TvrmsmithHookAnalyzerDir)*.dll" Condition="'$(_TvrmsmithHookAnalyzerDir)' != ''" />
+      <_TvrmsmithMissingInjection Remove="@(Analyzer)" MatchOnMetadata="FullPath" />
+      <_TvrmsmithMissingConfig Include="$(_TvrmsmithHookAnalyzerDir)*.globalconfig" Condition="'$(_TvrmsmithHookAnalyzerDir)' != ''" />
+      <_TvrmsmithMissingConfig Remove="@(EditorConfigFiles)" MatchOnMetadata="FullPath" />
+      <_TvrmsmithMissingInjection Include="@(_TvrmsmithMissingConfig)" />
+    </ItemGroup>
+
+    <!--
+      The one removal the hook expects: when another SonarAnalyzer.CSharp reaches the compiler,
+      the analyzer props stand ours and its config aside so that Sonar reports once, under the
+      project's own severities. Their Sonar still inspects the compilation, so nothing goes
+      unchecked. The test is the props' own, repeated here rather than trusted from them.
+    -->
+    <ItemGroup>
+      <_TvrmsmithForeignSonarSeen Include="@(Analyzer)"
+                                  Condition="'%(Filename)' == 'SonarAnalyzer.CSharp' And '%(FullPath)' != '$(_TvrmsmithHookAnalyzerDir)SonarAnalyzer.CSharp.dll'" />
+      <_TvrmsmithMissingInjection Remove="$(_TvrmsmithHookAnalyzerDir)SonarAnalyzer.CSharp.dll;$(_TvrmsmithHookAnalyzerDir)Tvrmsmith.Sonar.globalconfig"
+                                  Condition="'@(_TvrmsmithForeignSonarSeen)' != ''" />
+    </ItemGroup>
+
+    <Error Code="TVRMHOOK1" Condition="'$(_SkipAnalyzers)' == 'true'"
+           Text="This project turns analyzers off in the pre-commit hook's diagnostics build, through RunAnalyzers or RunAnalyzersDuringBuild under TreatAsLocalProperty, or through IsImplicitlyTriggeredBuild. The hook will not pass a compilation nothing inspected. Remove the override; a waiver is the only way to ask for an exception to a finding." />
+    <Error Code="TVRMHOOK2" Condition="'$(TvrmsmithAnalyzersScopeToChanged)' != 'false'"
+           Text="This project sets TvrmsmithAnalyzersScopeToChanged through TreatAsLocalProperty, which would let changed-files scoping silence rules in the pre-commit hook's diagnostics build. Remove the override; a waiver is the only way to ask for an exception to a finding." />
+    <Error Code="TVRMHOOK3" Condition="'@(_TvrmsmithMissingInjection)' != ''"
+           Text="This project removes what the pre-commit hook injected for its diagnostics build: @(_TvrmsmithMissingInjection->'%(Filename)%(Extension)', ', '). The hook will not pass a compilation those analyzers did not inspect. Remove the Analyzer or EditorConfigFiles removal; a waiver is the only way to ask for an exception to a finding." />
+
+    <!--
+      The proof this guard ran, read by dotnet.sh beside the SARIF report. A project can skip the
+      whole file by assigning CustomAfterMicrosoftCommonTargets, and then write its own ErrorLog,
+      so a report alone proves nothing. Each line names a framework the project builds, this one
+      included, so an inner build the guard never reached is missing its proof rather than its
+      report going unread.
+    -->
+    <ItemGroup>
+      <_TvrmsmithGuardedFramework Include="$(TargetFramework);$(TargetFrameworks)" />
+    </ItemGroup>
+    <WriteLinesToFile Condition="'$(TvrmsmithSarifPrefix)' != '' and '$(TargetFramework)' != ''"
+                      File="$(TvrmsmithSarifPrefix).$(TargetFramework).guard" Lines="@(_TvrmsmithGuardedFramework)" Overwrite="true" />
+  </Target>
+</Project>

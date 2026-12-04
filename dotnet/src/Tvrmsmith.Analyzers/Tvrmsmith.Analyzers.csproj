@@ -99,6 +99,17 @@
     </ItemGroup>
     <Error Condition="!Exists('%(LocalArtifact.FullPath)')"
            Text="Cannot stage local artifact, missing: %(LocalArtifact.FullPath)" />
+    <!--
+      The hook's diagnostics guard expects every DLL and globalconfig in this directory to reach
+      the compiler, so one an older layout left behind would refuse every commit, and no waiver
+      reaches that. Only what this target stages may stay.
+    -->
+    <ItemGroup>
+      <_StaleLocalArtifact Include="$(LocalArtifactsDir)*.dll;$(LocalArtifactsDir)*.globalconfig" />
+      <_StagedLocalArtifact Include="@(LocalArtifact->'$(LocalArtifactsDir)%(Filename)%(Extension)')" />
+      <_StaleLocalArtifact Remove="@(_StagedLocalArtifact)" MatchOnMetadata="FullPath" />
+    </ItemGroup>
+    <Delete Files="@(_StaleLocalArtifact)" />
     <Copy SourceFiles="@(LocalArtifact)" DestinationFolder="$(LocalArtifactsDir)" SkipUnchangedFiles="true" />
     <!-- Copy does not carry the execute bit, and Local.props invokes the staged copy directly. -->
     <Exec Command="chmod +x &quot;$(LocalArtifactsDir)tvrmsmith-scope-changed.sh&quot;" Condition="'$(OS)' != 'Windows_NT'" />

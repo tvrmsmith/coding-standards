@@ -1,6 +1,8 @@
 using System;
+using System.Reflection;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Consumer;
@@ -71,6 +73,38 @@ public class CustomRuleViolations
         page.Number.Should().Be(2); // the page number survives the round trip
     }
 
+    // TVRM0009 no-reflection-member-write.
+    [Fact]
+    public void NumberSetThroughReflection()
+    {
+        var page = new Page();
+
+        typeof(Page).GetProperty(nameof(Page.Number))!.SetValue(page, 2);
+
+        page.Number.Should().Be(2);
+    }
+
+    // TVRM0011 no-subtype-branching.
+    [Fact]
+    public void BranchedOnWhichSubtypeAShapeIs()
+    {
+        Shape shape = new Triangle();
+
+        var sides = shape switch { Triangle => 3, _ => 4 };
+
+        sides.Should().Be(3);
+    }
+
+    // TVRM0012 no-assertion-in-loop.
+    [Fact]
+    public void AssertedOncePerIteration()
+    {
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            number.Should().BePositive();
+        }
+    }
+
     // TVRM0007 no-anonymous-object-comparison.
     [Fact]
     public void UnrelatedValuesBundledIntoAnAnonymousSubject()
@@ -103,12 +137,25 @@ public class CustomRuleViolations
     }
 }
 
+// TVRM0010 no-raw-sql-in-migrations.
+public class AddAuditTrigger : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.Sql("CREATE TRIGGER audit AFTER INSERT ON Orders BEGIN SELECT 1; END");
+}
+
 public sealed class Page
 {
     public int Number { get; set; }
     public int Size { get; set; }
     public int Total { get; set; }
 }
+
+public abstract class Shape { }
+
+public sealed class Triangle : Shape { }
+
+public sealed class Square : Shape { }
 
 public sealed class Envelope
 {
@@ -136,4 +183,11 @@ public sealed class ApiResponseAssertions<T>
 public static class ApiResponseExtensions
 {
     public static ApiResponseAssertions<T> Should<T>(this ApiResponse<T> subject) => new(subject);
+}
+
+// TVRM0013 no-domain-static-helper. Every project that compiles this file is named *.Domain, so the
+// analyzer's default domain-project pattern applies.
+public static class PriceRules
+{
+    public static decimal Total(decimal net, decimal tax) => net + tax;
 }

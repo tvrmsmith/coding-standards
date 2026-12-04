@@ -31,7 +31,7 @@ fail() { printf '\nFAIL: %s\n' "$1" >&2; exit 1; }
 
 # The ids tests/Consumer is written to violate, asserted identically by all three delivery
 # sections below. One list, so adding a rule cannot be half-wired into the verification.
-injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 S3776)
+injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013 S3776)
 
 # Single source of truth for the assertion-library version lives in Directory.Build.props.
 aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVersion>.*/\1/p' \
@@ -61,9 +61,23 @@ assert_only_s3776() {
   [ -z "$others" ] || fail "$1: Sonar rules other than S3776 reported: $others"
 }
 
+# And for EF Core, which CustomRuleViolations.cs references so TVRM0010 has a migration to report.
+ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCoreVersion>.*/\1/p' \
+  "$dotnet_root/Directory.Build.props")"
+[ -n "$ef_version" ] || fail "could not read EntityFrameworkCoreVersion from Directory.Build.props"
+
+# The hook's diagnostics guard expects every DLL and globalconfig staged here to be injected, so
+# one an older layout left behind would refuse every commit. Staging has to clear it.
+mkdir -p "$artifacts"
+touch "$artifacts/Stale.Analyzers.dll" "$artifacts/Stale.globalconfig"
+
 echo "==> Building Tvrmsmith.Analyzers"
 dotnet build "$dotnet_root/src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj" \
   -c Release --nologo -v quiet
+
+for f in Stale.Analyzers.dll Stale.globalconfig; do
+  [ ! -e "$artifacts/$f" ] || fail "staging left $f in $artifacts; the hook's guard would refuse every commit"
+done
 
 for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll SonarAnalyzer.CSharp.dll \
          Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Sonar.globalconfig \
@@ -164,12 +178,14 @@ cat > "$twae/Twae.csproj" <<EOF
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <AssemblyName>Twae.Domain</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors />
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
   </ItemGroup>
 </Project>
 EOF
@@ -251,11 +267,13 @@ cat > "$pkgconsumer/PkgConsumer.csproj" <<EOF
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <AssemblyName>PkgConsumer.Domain</AssemblyName>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
     <!-- No PrivateAssets here on purpose: developmentDependency=true in the nuspec should be
          what keeps this from leaking downstream. -->
     <PackageReference Include="Tvrmsmith.Analyzers" Version="$pkg_version" />
@@ -359,10 +377,12 @@ cat > "$scoped/Scoped.csproj" <<EOF
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <AssemblyName>Scoped.Domain</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
   </ItemGroup>
 </Project>
 EOF
@@ -398,6 +418,12 @@ grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
 grep -qE "CognitiveComplexity\.cs\($over_limit_line,[0-9]+\): warning S3776" <<<"$one_changed" \
   || fail "the modified file's S3776 was suppressed"
+# TVRM0009 and every rule after it ignore the config's severity lines, so each reports here only
+# if the script's changed-file mark reaches ChangedFileScope.
+for id in TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013; do
+  grep -q "warning $id" <<<"$one_changed" \
+    || fail "$id did not report on the modified file, so the scope script's mark never reached ChangedFileScope"
+done
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi

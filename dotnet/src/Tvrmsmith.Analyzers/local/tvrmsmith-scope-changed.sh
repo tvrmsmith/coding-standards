@@ -25,6 +25,10 @@
 #     a matching entry in the target repo's own .editorconfig still outranks this regardless.
 #   * Section paths must be absolute.
 #
+# A rule tagged NotConfigurable ignores the severity lines, so the config also writes
+# tvrmsmith_scope_active = true globally and tvrmsmith_changed_file = true in each changed file's
+# section. ChangedFileScope reads those two keys to scope such a rule. Its ids are not in ids=.
+#
 # Written for bash 3.2 (the macOS system bash).
 set -uo pipefail
 
@@ -87,6 +91,7 @@ trap 'rm -f "$tmp"' EXIT
   echo
   echo 'is_global = true'
   echo 'global_level = 100'
+  echo 'tvrmsmith_scope_active = true'
   echo
   for id in $ids; do echo "dotnet_diagnostic.$id.severity = none"; done
 } >"$tmp"
@@ -107,6 +112,7 @@ while IFS= read -r file; do
   {
     echo
     echo "[$section]"
+    echo 'tvrmsmith_changed_file = true'
     for id in $ids; do echo "dotnet_diagnostic.$id.severity = warning"; done
   } >>"$tmp"
 done <<<"$changed"

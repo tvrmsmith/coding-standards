@@ -45,7 +45,14 @@ const scope = join(dotnetRoot, 'src/Tvrmsmith.Analyzers/local/tvrmsmith-scope-ch
 const sonarConfig = join(dotnetRoot, 'src/Tvrmsmith.Analyzers/config/Tvrmsmith.Sonar.globalconfig')
 const sonarRule = 'S3776'
 
-/** Ids this package injects, plus the four that exist only because we injected at all. */
+/**
+ * Ids this package owns, plus the four that exist only because we injected at all.
+ *
+ * A rule whose descriptor carries the NotConfigurable tag, TVRM0009 and every TVRM rule after it,
+ * is deliberately absent from all three files. Roslyn ignores a severity entry for it, so the
+ * scope list cannot scope it (ChangedFileScope does), and it never becomes an error under
+ * TreatWarningsAsErrors, so WarningsNotAsErrors has nothing to demote.
+ */
 const ours = [
   'TVRM0001',
   'TVRM0002',

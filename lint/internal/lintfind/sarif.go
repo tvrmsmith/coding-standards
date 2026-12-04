@@ -22,8 +22,27 @@ type sarifLog struct {
 }
 
 type sarifRun struct {
+	Tool struct {
+		Driver struct {
+			Rules []sarifRule `json:"rules"`
+		} `json:"driver"`
+	} `json:"tool"`
 	Results []sarifResult `json:"results"`
 }
+
+// sarifRule is one entry of a run's rule metadata. Roslyn copies each
+// descriptor's custom tags into its properties.tags.
+type sarifRule struct {
+	ID         string `json:"id"`
+	Properties struct {
+		Tags []string `json:"tags"`
+	} `json:"properties"`
+}
+
+// notConfigurableTag is the custom tag Roslyn's
+// WellKnownDiagnosticTags.NotConfigurable puts on a descriptor that severity
+// configuration, NoWarn, rule sets and #pragma cannot turn off.
+const notConfigurableTag = "NotConfigurable"
 
 type sarifResult struct {
 	RuleID  string `json:"ruleId"`
@@ -87,11 +106,12 @@ func ParseSARIF(r io.Reader, root srcpath.Root) ([]Finding, []Dropped, error) {
 	var findings []Finding
 	var dropped []Dropped
 	for _, run := range log.Runs {
+		unconfigurable := unconfigurableRules(run)
 		for _, result := range run.Results {
-			if suppressedInSource(result) {
+			if suppressedInSource(result) && !unconfigurable[result.RuleID] {
 				continue
 			}
-			finding, err := placeResult(result, root)
+			finding, err := placeResult(result, root, unconfigurable[result.RuleID])
 			if err != nil {
 				return nil, nil, err
 			}
@@ -155,11 +175,28 @@ func underRoot(uri string, root srcpath.Root) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// unconfigurableRules is the set of rule ids in run whose descriptor carries
+// the NotConfigurable tag. Reading the tag from the report, rather than
+// keeping an id list here, lets a rule opt in from its descriptor alone.
+func unconfigurableRules(run sarifRun) map[string]bool {
+	ids := map[string]bool{}
+	for _, rule := range run.Tool.Driver.Rules {
+		for _, tag := range rule.Properties.Tags {
+			if tag == notConfigurableTag {
+				ids[rule.ID] = true
+			}
+		}
+	}
+	return ids
+}
+
 // suppressedInSource reports whether the target repo already turned this
 // diagnostic off with a #pragma or a [SuppressMessage]. ErrorLog reports
 // suppressed diagnostics the console never prints, and another repo's
 // suppression is its own decision to make, so the result is dropped before
-// it can block a commit.
+// it can block a commit. ParseSARIF does not honour it for an unconfigurable
+// rule: that rule declared a waiver its only exception, and a
+// [SuppressMessage] is the one in-source route its tag does not close.
 func suppressedInSource(result sarifResult) bool {
 	for _, s := range result.Suppressions {
 		if s.Kind == "inSource" {
@@ -172,7 +209,7 @@ func suppressedInSource(result sarifResult) bool {
 // placeResult turns one SARIF result into a Finding, or nil when every one
 // of its locations falls outside root (behaviour 4, 6). An error means the
 // result itself is malformed rather than merely unplaceable.
-func placeResult(result sarifResult, root srcpath.Root) (*Finding, error) {
+func placeResult(result sarifResult, root srcpath.Root, unconfigurable bool) (*Finding, error) {
 	if result.RuleID == "" {
 		return nil, UnreadableReportError{Format: "sarif", Message: "result has no ruleId, so it cannot be waived"}
 	}
@@ -189,11 +226,12 @@ func placeResult(result sarifResult, root srcpath.Root) (*Finding, error) {
 	}
 
 	return &Finding{
-		Rule:         result.RuleID,
-		Message:      result.Message.Text,
-		Severity:     severity,
-		IgnoresScope: ignoresScope(result.RuleID),
-		Locations:    locations,
+		Rule:           result.RuleID,
+		Message:        result.Message.Text,
+		Severity:       severity,
+		IgnoresScope:   ignoresScope(result.RuleID),
+		Unconfigurable: unconfigurable,
+		Locations:      locations,
 	}, nil
 }
 

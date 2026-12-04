@@ -110,6 +110,39 @@ tvrmsmith_comment_block_max_lines = 10
 # the rest, which the pre-commit lint still blocks on when the comment touches a changed line.
 dotnet_diagnostic.TVRM0008.severity = warning
 
+# Rules whose descriptor carries the NotConfigurable tag have no severity line here, because
+# none would have any effect: Roslyn ignores every severity entry, NoWarn, rule set and #pragma
+# for them, and lint-changed ignores a [SuppressMessage]. A lint-changed waiver is their only
+# exception. Their descriptors default to warning, and ChangedFileScope scopes them to changed
+# files. See "Rules that cannot be switched off" in dotnet/README.md.
+#
+# TVRM0009 no-reflection-member-write: any reflection-based write to a property or field. It only
+# fires in a compilation TestProjectRecognition accepts as a test project, a test framework
+# reference or a test-named assembly segment.
+#
+# TVRM0010 no-raw-sql-in-migrations: raw SQL handed to an EF Core migration, through
+# MigrationBuilder.Sql or a hand-built SqlOperation. A legitimate use, such as a row-level security
+# policy or a data backfill, carries a waiver of its own, which the pre-commit lint asks for when
+# the SQL touches a changed line.
+#
+# TVRM0011 no-subtype-branching: a test of which subtype a value is, against a hierarchy declared
+# in the compiling assembly whose base is a class that is not a record, or from inside the
+# hierarchy itself. The behavior belongs on the base as a virtual or abstract member.
+#
+# TVRM0012 no-assertion-in-loop: an assertion in a loop in a test method stops at the first failing
+# case and hides the rest. An AssertionScope around the whole loop is exempt.
+#
+# TVRM0013 no-domain-static-helper: a public static helper in a domain project. A static class,
+# or any class, struct, record or interface with no instance state or behaviour of its own or
+# inherited, reported for each public static method that is not an extension method. Constants,
+# static readonly fields and other static data are exempt. It is the enforcement home for "Logic
+# lives with its data" in coding-standards/SKILL.md.
+#
+# A domain project is one whose assembly name matches the regex the analyzer holds as its default,
+# `(^|\.)Domain$`. The default lives in the analyzer alone; to tune it from measurement, a target
+# repo sets `tvrmsmith_domain_assembly_pattern` in its own global config, never a per-type
+# allowlist. See dotnet/README.md.
+
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #
 # The 262 CA rules the .NET SDK ships *quiet*, minus 25 exclusions.

@@ -136,9 +136,34 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
    itself, that a comment often justifies a workaround, and that what another agent needs to know
    belongs in a test. Core ESLint has only slices of it: `no-inline-comments` reaches trailing
    comments and `no-warning-comments` reaches TODO markers.
+9. `no-reflection-member-write`, Roslyn only (`TVRM0009`). Catches any reflection-based write to
+   a property or field, such as `PropertyInfo.SetValue` on an entity's `Id`, in a project
+   `dotnet/src/Tvrmsmith.Analyzers/TestProjectRecognition.cs` recognises as a test project. The
+   fix is to build the object through its real API or a test builder.
+10. `no-raw-sql-in-migrations`, Roslyn only (`TVRM0010`). Reports raw SQL handed to an EF Core
+    migration: a call to `MigrationBuilder.Sql` or an override of it, `Sql` as a method group, and
+    a `SqlOperation` built by hand. A legitimate use, such as a row-level security policy or a data
+    backfill, goes through a waiver.
+    [`dotnet/README.md`](dotnet/README.md#tvrm0010-no-raw-sql-in-migrations) says how its scope is
+    decided. Neither TypeScript nor Go has EF Core, so there is no counterpart.
+11. `no-subtype-branching`, Roslyn only (`TVRM0011`). Catches code that branches on which subtype
+    a value is, through any of C#'s subtype tests, when the hierarchy is a class hierarchy declared
+    in the same assembly, or a record base tests its own subtypes. The behavior belongs on the base
+    as a virtual or abstract member. Record outcome unions interpreted by their callers, interface
+    probes and bases from other assemblies are out of scope; `dotnet/README.md` records why.
+12. `no-assertion-in-loop`, Roslyn only (`TVRM0012`). Catches an assertion that runs once per
+    iteration of a loop in a test method, because the first failing case stops the test and hides
+    the rest. The rewrite is a parameterised test with one case per row, or one assertion over the
+    collected results. An `AssertionScope` around the whole loop is exempt. `dotnet/README.md`
+    records how its scope is decided.
+13. `no-domain-static-helper`, Roslyn only (`TVRM0013`). In a domain project, recognised by an
+    assembly-name regex, reports each public static method that is not an extension method on a
+    type with no instance state or behaviour of its own or inherited. Constants, `static readonly`
+    fields and other static data, and pure extension-method classes, are exempt.
+    `dotnet/README.md` covers how the scope is decided.
 
-Go needs three of the eight and no more. `testifylint` covers A2 and most of A5 on its own, which is
-why the Go half has one hand-written assertion rule where C# needed six, and A4 has no Go shape
+Go needs three of the thirteen and no more. `testifylint` covers A2 and most of A5 on its own,
+which is why the Go half has one hand-written assertion rule where C# needed seven, and A4 has no Go shape
 at all: neither a nil dereference nor a failed type assertion can turn a missing value into a
 *passing* assertion, so there is nothing to ban. `go/README.md` records that decision with the
 rest of the rule tables.

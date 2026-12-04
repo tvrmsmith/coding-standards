@@ -130,10 +130,22 @@ internal static class AssertionAnalyzerTest<TAnalyzer>
         .Single(attribute => attribute.Key == "AwesomeAssertionsVersion")
         .Value!;
 
+    /// <summary>
+    /// The test frameworks whose attributes mark a test method and whose static <c>Assert</c>
+    /// types are assertions. Referenced, never imported, so a snippet opts into one by name.
+    /// </summary>
+    private static readonly PackageIdentity[] TestFrameworks =
+    [
+        new("xunit.assert", "2.9.3"),
+        new("xunit.extensibility.core", "2.9.3"),
+        new("NUnit", "4.6.1"),
+        new("MSTest.TestFramework", "4.5.3"),
+    ];
+
     private sealed class Test : CSharpAnalyzerTest<TAnalyzer, DefaultVerifier>
     {
         public Test() =>
             ReferenceAssemblies = ReferenceAssemblies.Net.Net80
-                .AddPackages([new PackageIdentity("AwesomeAssertions", AssertionsVersion)]);
+                .AddPackages([new PackageIdentity("AwesomeAssertions", AssertionsVersion), .. TestFrameworks]);
     }
 }

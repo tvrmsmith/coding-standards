@@ -173,7 +173,8 @@ there is no path to name.
 
 A finding the target repo already suppressed in its own source, with a `#pragma` or a
 `[SuppressMessage]`, never reaches the scope question. That repo made its decision and this tool
-does not reopen it.
+does not reopen it. The exception is a rule that declares itself unconfigurable: it is not
+suppressed that way, and a waiver is its only exception.
 
 ## Waiver
 
