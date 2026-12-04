@@ -12,6 +12,13 @@
          FluentAssertions.Analyzers unchanged. Bump both together. -->
     <AwesomeAssertionsAnalyzersVersion>9.0.8</AwesomeAssertionsAnalyzersVersion>
 
+    <!-- S3776's threshold of 15 is this version's default, not a setting of ours, and
+         tests/verify-severities.sh asserts the 15/16 boundary. A bump has to keep that script
+         green and regenerate config/Tvrmsmith.Sonar.globalconfig with
+         generate-ca-severities.mjs, since a new Sonar release adds rules the Sonar config must
+         mute. -->
+    <SonarAnalyzerCSharpVersion>10.37.0.15768</SonarAnalyzerCSharpVersion>
+
     <!-- AwesomeAssertions is the assumed baseline, which is why the analyzer pairing is
          AwesomeAssertions.Analyzers and not FluentAssertions.Analyzers. It is the Apache-2.0
          community fork of FluentAssertions 7; FluentAssertions 8 moved to a licence that bills

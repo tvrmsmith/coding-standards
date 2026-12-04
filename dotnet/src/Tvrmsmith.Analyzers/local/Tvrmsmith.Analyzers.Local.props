@@ -28,7 +28,9 @@
     AwesomeAssertions.Analyzers is staged here too rather than referenced from the NuGet cache:
     a consuming repo has no reason to reference it already, so bundling it is what makes the
     injection work with zero repo edits, and it pins the version these severities were curated
-    against.
+    against. SonarAnalyzer.CSharp is staged for the same reason, carrying S3776 alone; the
+    TvrmsmithYieldSonarToTarget target below stands it aside, S3776 with it, when the repo already
+    brings Sonar.
   -->
 
   <PropertyGroup>
@@ -67,6 +69,7 @@
   <ItemGroup Condition="'$(TvrmsmithAnalyzersEnabled)' == 'true' And '$(Language)' != 'VB'">
     <Analyzer Include="$(TvrmsmithAnalyzersDir)Tvrmsmith.Analyzers.dll" />
     <Analyzer Include="$(TvrmsmithAnalyzersDir)AwesomeAssertions.Analyzers.dll" />
+    <Analyzer Include="$(TvrmsmithAnalyzersDir)SonarAnalyzer.CSharp.dll" />
 
     <!--
       The severities. Without this the analyzers load but stay at their shipped Info level,
@@ -74,7 +77,33 @@
       /analyzerconfig:, and a global AnalyzerConfig is just an editorconfig with is_global=true.
     -->
     <EditorConfigFiles Include="$(TvrmsmithAnalyzersDir)Tvrmsmith.Analyzers.globalconfig" />
+    <EditorConfigFiles Include="$(TvrmsmithAnalyzersDir)Tvrmsmith.Sonar.globalconfig" />
   </ItemGroup>
+
+  <!--
+    A target repo that already runs Sonar owns every Sonar rule, S3776 included. Loading ours as
+    well would report every Sonar diagnostic twice, the Sonar config would silence the rules it
+    already relies on, and demoting or scoping S3776 would weaken a severity it chose itself. So
+    when any other SonarAnalyzer.CSharp.dll reaches the compiler, ours and the Sonar config step
+    aside and S3776 joins neither WarningsNotAsErrors nor the scoping ids; otherwise it joins both,
+    for the reasons given above and below. @(Analyzer) is complete only once references resolve,
+    hence a target and not an evaluation-time condition.
+  -->
+  <Target Name="TvrmsmithYieldSonarToTarget" BeforeTargets="CoreCompile"
+          Condition="'$(TvrmsmithAnalyzersEnabled)' == 'true' And '$(Language)' != 'VB'">
+    <ItemGroup>
+      <_TvrmsmithForeignSonar Include="@(Analyzer)"
+                              Condition="'%(Filename)' == 'SonarAnalyzer.CSharp' And '%(FullPath)' != '$(TvrmsmithAnalyzersDir)SonarAnalyzer.CSharp.dll'" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_TvrmsmithForeignSonar)' != ''">
+      <Analyzer Remove="$(TvrmsmithAnalyzersDir)SonarAnalyzer.CSharp.dll" />
+      <EditorConfigFiles Remove="$(TvrmsmithAnalyzersDir)Tvrmsmith.Sonar.globalconfig" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_TvrmsmithForeignSonar)' == ''">
+      <WarningsNotAsErrors>$(WarningsNotAsErrors);S3776</WarningsNotAsErrors>
+      <_TvrmsmithSonarIds>S3776</_TvrmsmithSonarIds>
+    </PropertyGroup>
+  </Target>
 
   <!--
     Changed-files-only scoping. Roslyn has no diff awareness, so a plain build of a mature
@@ -105,8 +134,9 @@
   </ItemGroup>
 
   <Target Name="TvrmsmithScopeAnalyzersToChangedFiles" BeforeTargets="CoreCompile"
+          DependsOnTargets="TvrmsmithYieldSonarToTarget"
           Condition="'$(TvrmsmithAnalyzersEnabled)' == 'true' And '$(TvrmsmithAnalyzersScopeToChanged)' == 'true' And '$(Language)' != 'VB'">
-    <Exec Command="&quot;$(TvrmsmithAnalyzersDir)tvrmsmith-scope-changed.sh&quot; &quot;$(MSBuildProjectDirectory)&quot;"
+    <Exec Command="&quot;$(TvrmsmithAnalyzersDir)tvrmsmith-scope-changed.sh&quot; &quot;$(MSBuildProjectDirectory)&quot; $(_TvrmsmithSonarIds)"
           ConsoleToMSBuild="true" StandardOutputImportance="low" ContinueOnError="true">
       <Output TaskParameter="ConsoleOutput" PropertyName="TvrmsmithScopingConfig" />
     </Exec>

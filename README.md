@@ -173,8 +173,10 @@ TypeScript, `go/golangci.yml` for Go, and for C# both AwesomeAssertions.Analyzer
 `FAA0001`–`FAA0004` and most of the built-in `CAxxxx` rules the SDK ships quiet, disabled or at
 `note` (see `dotnet/README.md` — the analyzer pairing is version-sensitive and mixing it with
 FluentAssertions fails *silently*, and the `CA` set is generated from the SDK's own rule metadata
-rather than a pinned list). Each of the three carries its own rule table with a reason per rule,
-and `go/README.md` also lists what it deliberately leaves off.
+rather than a pinned list). C# also enables SonarAnalyzer.CSharp's `S3776`, cognitive complexity
+at 15, the one place a complexity threshold lives in lint rather than in the metric gate;
+`dotnet/README.md` records why. Each of the three carries its own rule table with a reason per
+rule, and `go/README.md` also lists what it deliberately leaves off.
 
 TypeScript also registers `eslint-plugin-jest`, for the A2 and A5 assertion rules and for a slice
 of lint-only test-integrity rules. Despite the name it is not a bet on jest: those rules resolve

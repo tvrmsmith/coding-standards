@@ -208,9 +208,9 @@ dotnet build "$hub/dotnet/src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj" \
   -c Release --nologo -v quiet >/dev/null || die 'the analyzer project failed to build'
 
 local_props=$artifacts/Tvrmsmith.Analyzers.Local.props
-for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll \
-         Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Analyzers.Local.props \
-         tvrmsmith-scope-changed.sh; do
+for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll SonarAnalyzer.CSharp.dll \
+         Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Sonar.globalconfig \
+         Tvrmsmith.Analyzers.Local.props tvrmsmith-scope-changed.sh; do
   [ -f "$artifacts/$f" ] || die "the build did not stage $f into $artifacts"
 done
 [ -x "$artifacts/tvrmsmith-scope-changed.sh" ] \
@@ -449,6 +449,10 @@ if [ "$lang" = dotnet ]; then
   case "$evaluated" in
     *AwesomeAssertions.Analyzers.dll*) info 'ok   AwesomeAssertions.Analyzers.dll too' ;;
     *) warn 'AwesomeAssertions.Analyzers.dll is missing from the Analyzer item group' ;;
+  esac
+  case "$evaluated" in
+    *SonarAnalyzer.CSharp.dll*) info 'ok   SonarAnalyzer.CSharp.dll too' ;;
+    *) warn 'SonarAnalyzer.CSharp.dll is missing from the Analyzer item group' ;;
   esac
   case "$evaluated" in
     *TVRM0001*CS9057*) info 'ok   WarningsNotAsErrors carries the exemption list' ;;

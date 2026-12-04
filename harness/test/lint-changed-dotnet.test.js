@@ -367,6 +367,34 @@ describe('lint-changed.sh --only dotnet', () => {
     }
   })
 
+  // A repo that already runs Sonar gets ours stood aside by the analyzer props, so its own Sonar
+  // is the only one that reports. That removal is the props' own, not the project silencing the
+  // hook, and must not read as one: the build gets past the guard, their Sonar inspects the
+  // change and blocks it on its own finding, reported once. A copy of the staged DLL at another
+  // path is a real Sonar the props cannot tell from a package reference.
+  test('a repo with its own Sonar gets past the guard and its Sonar blocks the commit', { skip: (missing && `no ${missing} on PATH`) || (!existsSync(analyzerProps) && 'no staged analyzers') }, () => {
+    const f = fixture()
+    try {
+      const own = join(f.root, 'own-sonar')
+      mkdirSync(own)
+      writeFileSync(join(own, 'SonarAnalyzer.CSharp.dll'), readFileSync(join(dirname(analyzerProps), 'SonarAnalyzer.CSharp.dll')))
+      writeFileSync(
+        join(f.repo, 'src', 'App.csproj'),
+        `<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>\n  <ItemGroup>\n    <Analyzer Include="${join(own, 'SonarAnalyzer.CSharp.dll')}" />\n  </ItemGroup>\n</Project>\n`,
+      )
+      git(f.repo, 'commit', '--quiet', '-am', 'own sonar')
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public int M() => 1; }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.doesNotMatch(stderr, /TVRMHOOK3/)
+      assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.equal(stdout.match(/S3903:/g)?.length, 1, `expected one Sonar finding, not two\nstdout:\n${stdout}`)
+    } finally {
+      f.cleanup()
+    }
+  })
+
   // The analyzer props inject their items before the project body, so the body can remove them.
   // The injected set here is a stand-in: the project removes it before csc could load it, and
   // the guard compares by path, not by what the files hold.

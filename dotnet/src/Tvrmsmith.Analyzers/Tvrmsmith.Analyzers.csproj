@@ -19,7 +19,7 @@
       Personal coding-standards Roslyn analyzers, plus curated severities for the off-the-shelf
       C# analyzers the standards rely on.
     </Description>
-    <PackageTags>analyzers;roslyn;coding-standards;fluentassertions</PackageTags>
+    <PackageTags>analyzers;roslyn;coding-standards;fluentassertions;sonar</PackageTags>
     <RepositoryUrl>https://github.com/tvrmsmith/coding-standards</RepositoryUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
 
@@ -48,6 +48,19 @@
          $(PkgAwesomeAssertions_Analyzers) to stage the DLL from for local adoption. -->
     <PackageReference Include="AwesomeAssertions.Analyzers" Version="$(AwesomeAssertionsAnalyzersVersion)"
                       PrivateAssets="none" GeneratePathProperty="true" />
+
+    <!-- For S3776 (cognitive complexity) alone; config/Tvrmsmith.Sonar.globalconfig enables it and
+         mutes every other Sonar rule. PrivateAssets="none" for the same reason as the reference above. The
+         package ships its DLL under analyzers/, not analyzers/dotnet/cs/. -->
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="$(SonarAnalyzerCSharpVersion)"
+                      PrivateAssets="none" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Sonar analyses this project too, and under TreatWarningsAsErrors its default rules would
+         fail the build. An EditorConfigFiles item, not ExcludeAssets="analyzers" on the
+         reference, because NuGet would carry that exclusion into the nuspec dependency. -->
+    <EditorConfigFiles Include="config/Tvrmsmith.Sonar.globalconfig" />
   </ItemGroup>
 
   <ItemGroup>
@@ -65,6 +78,7 @@
     <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <None Include="build/Tvrmsmith.Analyzers.props" Pack="true" PackagePath="build" />
     <None Include="config/Tvrmsmith.Analyzers.globalconfig" Pack="true" PackagePath="build" />
+    <None Include="config/Tvrmsmith.Sonar.globalconfig" Pack="true" PackagePath="build" />
     <None Include="../../README.md" Pack="true" PackagePath="/" Visible="false" />
   </ItemGroup>
 
@@ -77,7 +91,9 @@
     <ItemGroup>
       <LocalArtifact Include="$(TargetPath)" />
       <LocalArtifact Include="$(PkgAwesomeAssertions_Analyzers)/analyzers/dotnet/cs/AwesomeAssertions.Analyzers.dll" />
+      <LocalArtifact Include="$(PkgSonarAnalyzer_CSharp)/analyzers/SonarAnalyzer.CSharp.dll" />
       <LocalArtifact Include="config/Tvrmsmith.Analyzers.globalconfig" />
+      <LocalArtifact Include="config/Tvrmsmith.Sonar.globalconfig" />
       <LocalArtifact Include="local/Tvrmsmith.Analyzers.Local.props" />
       <LocalArtifact Include="local/tvrmsmith-scope-changed.sh" />
     </ItemGroup>

@@ -5,13 +5,15 @@
 # Two builds of tests/Consumer, which references neither Tvrmsmith.Analyzers nor
 # AwesomeAssertions.Analyzers and has Central Package Management on:
 #
-#   baseline  no CustomAfterMicrosoftCommonProps  -> zero FAA and zero TVRM diagnostics
+#   baseline  no CustomAfterMicrosoftCommonProps  -> zero FAA, TVRM and Sonar diagnostics
 #   injected  with it                             -> every id in injected_ids as a *warning*
 #
 # For the FAA ids the severity is the load-bearing part: both ship as Info, which never surfaces
 # in a build, so "warning FAA0001" can only mean the .globalconfig was applied and not merely
 # that the DLL loaded. The TVRM ids default to warning in their own descriptors, so what they
 # prove is delivery — that the custom analyzers reach the compiler by both routes.
+# S3776 ships disabled, so it proves the Sonar config enabled it; the injected build also
+# asserts its threshold of 15 and that no other Sonar rule reports.
 
 set -euo pipefail
 
@@ -29,7 +31,7 @@ fail() { printf '\nFAIL: %s\n' "$1" >&2; exit 1; }
 
 # The ids tests/Consumer is written to violate, asserted identically by all three delivery
 # sections below. One list, so adding a rule cannot be half-wired into the verification.
-injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013)
+injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013 S3776)
 
 # Single source of truth for the assertion-library version lives in Directory.Build.props.
 aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVersion>.*/\1/p' \
@@ -40,6 +42,24 @@ aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVe
 xunit_version="$(sed -n 's/.*<XunitVersion>\(.*\)<\/XunitVersion>.*/\1/p' \
   "$dotnet_root/Directory.Build.props")"
 [ -n "$xunit_version" ] || fail "could not read XunitVersion from Directory.Build.props"
+
+sonar_version="$(sed -n 's/.*<SonarAnalyzerCSharpVersion>\(.*\)<\/SonarAnalyzerCSharpVersion>.*/\1/p' \
+  "$dotnet_root/Directory.Build.props")"
+[ -n "$sonar_version" ] || fail "could not read SonarAnalyzerCSharpVersion from Directory.Build.props"
+
+# Sonar reports S3776 on the method name, so its line is the line of the declaration.
+complexity_cs="$dotnet_root/tests/Consumer/CognitiveComplexity.cs"
+at_limit_line="$(grep -n 'AtTheLimit(int a)' "$complexity_cs" | cut -d: -f1)"
+over_limit_line="$(grep -n 'OverTheLimit(int a)' "$complexity_cs" | cut -d: -f1)"
+[ -n "$at_limit_line" ] && [ -n "$over_limit_line" ] \
+  || fail "could not find AtTheLimit and OverTheLimit in $complexity_cs"
+
+# Every Sonar diagnostic but S3776 has to be muted, or each becomes a blocking lint finding.
+assert_only_s3776() {
+  local others
+  others="$(grep -oE 'warning S[0-9]+' <<<"$2" | grep -v '^warning S3776$' | sort -u | tr '\n' ' ')" || true
+  [ -z "$others" ] || fail "$1: Sonar rules other than S3776 reported: $others"
+}
 
 # And for EF Core, which CustomRuleViolations.cs references so TVRM0010 has a migration to report.
 ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCoreVersion>.*/\1/p' \
@@ -59,9 +79,9 @@ for f in Stale.Analyzers.dll Stale.globalconfig; do
   [ ! -e "$artifacts/$f" ] || fail "staging left $f in $artifacts; the hook's guard would refuse every commit"
 done
 
-for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll \
-         Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Analyzers.Local.props \
-         tvrmsmith-scope-changed.sh; do
+for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll SonarAnalyzer.CSharp.dll \
+         Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Sonar.globalconfig \
+         Tvrmsmith.Analyzers.Local.props tvrmsmith-scope-changed.sh; do
   [ -f "$artifacts/$f" ] || fail "the build did not stage $f into $artifacts"
 done
 [ -x "$artifacts/tvrmsmith-scope-changed.sh" ] \
@@ -91,12 +111,12 @@ build_consumer() {
 echo "==> Baseline build (no injection)"
 rm -rf "$dotnet_root/tests/Consumer/obj" "$dotnet_root/tests/Consumer/bin"
 baseline="$(unset CustomAfterMicrosoftCommonProps; build_consumer)"
-if grep -qE '\b(FAA|TVRM)[0-9]{4}\b' <<<"$baseline"; then
-  grep -E '\b(FAA|TVRM)[0-9]{4}\b' <<<"$baseline" | head -5 >&2
+if grep -qE '\b(FAA[0-9]{4}|TVRM[0-9]{4}|S[0-9]{3,4})\b' <<<"$baseline"; then
+  grep -E '\b(FAA[0-9]{4}|TVRM[0-9]{4}|S[0-9]{3,4})\b' <<<"$baseline" | head -5 >&2
   fail "the consumer emitted analyzer diagnostics without injection — the control is not clean"
 fi
 grep -q 'Build succeeded' <<<"$baseline" || fail "baseline build did not succeed"
-echo "    clean: no FAA or TVRM diagnostics, build succeeded"
+echo "    clean: no FAA, TVRM or Sonar diagnostics, build succeeded"
 
 echo "==> Injected build (CustomAfterMicrosoftCommonProps)"
 rm -rf "$dotnet_root/tests/Consumer/obj" "$dotnet_root/tests/Consumer/bin"
@@ -107,6 +127,14 @@ for id in "${injected_ids[@]}"; do
     || fail "expected '$id' at severity warning; got: $(grep -oE "(warning|info|error) $id" <<<"$injected" | sort -u | tr '\n' ' ')"
   echo "    $id: warning"
 done
+
+grep -qE "CognitiveComplexity\.cs\($over_limit_line,[0-9]+\): warning S3776" <<<"$injected" \
+  || fail "S3776 did not report OverTheLimit, which scores 16"
+grep -qE "CognitiveComplexity\.cs\($at_limit_line,[0-9]+\): warning S3776" <<<"$injected" \
+  && fail "S3776 reported AtTheLimit, which scores 15: the threshold is no longer 15"
+echo "    S3776: silent at 15, reports at 16"
+assert_only_s3776 "injected build" "$injected"
+echo "    no other Sonar rule reported"
 
 # CPM is on in the consumer, and a bare <Analyzer Include> must not trip it.
 if grep -qE 'error (NU1008|NU1010)' <<<"$injected"; then
@@ -133,7 +161,7 @@ echo "==> TreatWarningsAsErrors=true consumer (bare-DLL injection)"
 twae="$workdir/twae"
 mkdir -p "$twae"
 cp "$dotnet_root/tests/Consumer/SloppyAssertions.cs" \
-   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$twae/"
+   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$complexity_cs" "$twae/"
 
 cat > "$workdir/personal-twae.props" <<EOF
 <Project>
@@ -172,7 +200,7 @@ for id in "${injected_ids[@]}"; do
   grep -q "warning $id" <<<"$twae_clean" \
     || fail "TreatWarningsAsErrors: expected '$id' at severity warning; got: $(grep -oE "(warning|error) $id" <<<"$twae_clean" | sort -u | tr '\n' ' ')"
 done
-grep -qE 'error (FAA|TVRM)[0-9]{4}' <<<"$twae_clean" \
+grep -qE 'error (FAA[0-9]{4}|TVRM[0-9]{4}|S[0-9]+)' <<<"$twae_clean" \
   && fail "TreatWarningsAsErrors: an injected diagnostic became an error — WarningsNotAsErrors did not apply"
 grep -q 'Build succeeded' <<<"$twae_clean" \
   || fail "TreatWarningsAsErrors: injection broke a build that has no errors of its own"
@@ -221,7 +249,7 @@ dotnet pack "$dotnet_root/src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj" \
 pkgconsumer="$workdir/pkgconsumer"
 mkdir -p "$pkgconsumer"
 cp "$dotnet_root/tests/Consumer/SloppyAssertions.cs" \
-   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$pkgconsumer/"
+   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$complexity_cs" "$pkgconsumer/"
 
 cat > "$pkgconsumer/nuget.config" <<EOF
 <configuration>
@@ -259,23 +287,82 @@ for id in "${injected_ids[@]}"; do
     || fail "packaged consumption: expected '$id' at severity warning; got: $(grep -oE "(warning|info|error) $id" <<<"$packaged" | sort -u | tr '\n' ' ')"
   echo "    $id: warning"
 done
+assert_only_s3776 "packaged consumption" "$packaged"
 grep -q 'Build succeeded' <<<"$packaged" || fail "packaged consumer build did not succeed"
-echo "    build succeeded"
+echo "    build succeeded, no other Sonar rule reported"
+
+#
+# A target that already runs Sonar.
+#
+# It owns every Sonar rule, S3776 included: ours must stand aside, or every Sonar diagnostic
+# reports twice and our Sonar config silences rules the target already relies on. S1186 is one of
+# those defaults, and CognitiveComplexity.EmptyBody trips it. The target also sets S3776 to error
+# itself, under TreatWarningsAsErrors and in a committed git tree with scoping on, so each way
+# ours could weaken it shows: WarningsNotAsErrors would demote it to a warning, the scoping config
+# would silence it on an unchanged file, and a second level-0 S3776 key would cancel the target's.
+#
+echo "==> A target that already runs Sonar (bare-DLL injection)"
+
+ownsonar="$workdir/ownsonar"
+mkdir -p "$ownsonar"
+cp "$complexity_cs" "$ownsonar/"
+
+cat > "$workdir/personal-ownsonar.props" <<EOF
+<Project>
+  <Import Project="$artifacts/Tvrmsmith.Analyzers.Local.props"
+          Condition="\$(MSBuildProjectDirectory.StartsWith('$ownsonar'))" />
+</Project>
+EOF
+
+cat > "$ownsonar/OwnSonar.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="$sonar_version" PrivateAssets="all" />
+    <GlobalAnalyzerConfigFiles Include="team.globalconfig" />
+  </ItemGroup>
+</Project>
+EOF
+
+printf 'is_global = true\ndotnet_diagnostic.S3776.severity = error\n' > "$ownsonar/team.globalconfig"
+printf 'bin/\nobj/\n' > "$ownsonar/.gitignore"
+git -C "$ownsonar" init -q
+git -C "$ownsonar" add -A
+git -C "$ownsonar" -c user.name=verify -c user.email=verify@localhost -c commit.gpgsign=false \
+  commit -qm 'baseline'
+
+own_sonar="$(TVRMSMITH_SCOPE_TTL=0 CustomAfterMicrosoftCommonProps="$workdir/personal-ownsonar.props" \
+  dotnet build "$ownsonar/OwnSonar.csproj" -c Debug --nologo --no-incremental -v normal 2>&1 || true)"
+grep -qE '/analyzer:[^ ]*SonarAnalyzer\.CSharp\.dll' <<<"$own_sonar" \
+  || fail "own-Sonar: no SonarAnalyzer.CSharp.dll reached the compiler at all"
+grep -qF "/analyzer:$artifacts/SonarAnalyzer.CSharp.dll" <<<"$own_sonar" \
+  && fail "own-Sonar: our SonarAnalyzer.CSharp.dll still reached the compiler alongside the target's"
+grep -qE "CognitiveComplexity\.cs\($over_limit_line,[0-9]+\): error S3776" <<<"$own_sonar" \
+  || fail "own-Sonar: the target's own S3776 error was demoted, silenced or cancelled"
+grep -q 'error S1186' <<<"$own_sonar" || fail "own-Sonar: the target's default Sonar rules were muted"
+echo "    ours stood aside: the target's Sonar ran with its defaults and its own S3776 severity"
 
 #
 # Changed-file scoping.
 #
-# A throwaway git repository holding both violation files, both committed, and then one of them
-# modified. The two files carry disjoint id sets — SloppyAssertions.cs the FAA ones,
-# CustomRuleViolations.cs the TVRM ones — so "scoped correctly" and "suppressed everything" are
-# distinguishable, which is the failure this section exists to catch.
+# A throwaway git repository holding the three violation files, all committed, and then two of them
+# modified. The files carry disjoint id sets (SloppyAssertions.cs the FAA ones,
+# CustomRuleViolations.cs the TVRM ones, CognitiveComplexity.cs S3776), so "scoped correctly" and
+# "suppressed everything" are distinguishable, which is the failure this section exists to catch.
+# S3776 reaches the scoping script by a different route than the generated ids, so it is checked
+# on its own.
 #
 echo "==> Changed-file scoping"
 
 scoped="$workdir/scoped"
 mkdir -p "$scoped"
 cp "$dotnet_root/tests/Consumer/SloppyAssertions.cs" \
-   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$scoped/"
+   "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$complexity_cs" "$scoped/"
 
 cat > "$workdir/personal-scoped.props" <<EOF
 <Project>
@@ -317,17 +404,20 @@ build_scoped() {
 }
 
 clean_tree="$(build_scoped)"
-if grep -qE ': warning (FAA|TVRM)[0-9]{4}' <<<"$clean_tree"; then
-  grep -E ': warning (FAA|TVRM)[0-9]{4}' <<<"$clean_tree" | head -5 >&2
+if grep -qE ': warning (FAA[0-9]{4}|TVRM[0-9]{4}|S3776)' <<<"$clean_tree"; then
+  grep -E ': warning (FAA[0-9]{4}|TVRM[0-9]{4}|S3776)' <<<"$clean_tree" | head -5 >&2
   fail "nothing is modified, so every injected id should be suppressed"
 fi
 grep -q 'Build succeeded' <<<"$clean_tree" || fail "scoped build of a clean tree did not succeed"
 echo "    clean tree: no injected diagnostics"
 
 printf '\n// touched\n' >> "$scoped/CustomRuleViolations.cs"
+printf '\n// touched\n' >> "$scoped/CognitiveComplexity.cs"
 one_changed="$(build_scoped)"
 grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
+grep -qE "CognitiveComplexity\.cs\($over_limit_line,[0-9]+\): warning S3776" <<<"$one_changed" \
+  || fail "the modified file's S3776 was suppressed"
 # TVRM0009 and every rule after it ignore the config's severity lines, so each reports here only
 # if the script's changed-file mark reaches ChangedFileScope.
 for id in TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013; do
@@ -337,7 +427,7 @@ done
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi
-echo "    one file modified: its ids report, the other file's do not"
+echo "    two files modified: their ids (S3776 included) report, the other file's do not"
 
 # The escape hatch, on the same tree: the whole standing backlog is still one flag away.
 both="$(build_scoped -p:TvrmsmithAnalyzersScopeToChanged=false)"
@@ -345,4 +435,4 @@ grep -q 'warning FAA0001' <<<"$both" \
   || fail "TvrmsmithAnalyzersScopeToChanged=false did not restore the unmodified file's diagnostics"
 echo "    scoping off: the unmodified file reports again"
 
-printf '\nPASS: curated severities and every custom analyzer apply through both the bare-DLL path and the nupkg, scoped to changed files.\n'
+printf '\nPASS: curated severities, every custom analyzer and S3776 at 15 apply through both the bare-DLL path and the nupkg, scoped to changed files, and stand aside for a target that runs its own Sonar.\n'

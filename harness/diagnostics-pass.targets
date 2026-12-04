@@ -34,6 +34,19 @@
       <_TvrmsmithMissingInjection Include="@(_TvrmsmithMissingConfig)" />
     </ItemGroup>
 
+    <!--
+      The one removal the hook expects: when another SonarAnalyzer.CSharp reaches the compiler,
+      the analyzer props stand ours and its config aside so that Sonar reports once, under the
+      project's own severities. Their Sonar still inspects the compilation, so nothing goes
+      unchecked. The test is the props' own, repeated here rather than trusted from them.
+    -->
+    <ItemGroup>
+      <_TvrmsmithForeignSonarSeen Include="@(Analyzer)"
+                                  Condition="'%(Filename)' == 'SonarAnalyzer.CSharp' And '%(FullPath)' != '$(_TvrmsmithHookAnalyzerDir)SonarAnalyzer.CSharp.dll'" />
+      <_TvrmsmithMissingInjection Remove="$(_TvrmsmithHookAnalyzerDir)SonarAnalyzer.CSharp.dll;$(_TvrmsmithHookAnalyzerDir)Tvrmsmith.Sonar.globalconfig"
+                                  Condition="'@(_TvrmsmithForeignSonarSeen)' != ''" />
+    </ItemGroup>
+
     <Error Code="TVRMHOOK1" Condition="'$(_SkipAnalyzers)' == 'true'"
            Text="This project turns analyzers off in the pre-commit hook's diagnostics build, through RunAnalyzers or RunAnalyzersDuringBuild under TreatAsLocalProperty, or through IsImplicitlyTriggeredBuild. The hook will not pass a compilation nothing inspected. Remove the override; a waiver is the only way to ask for an exception to a finding." />
     <Error Code="TVRMHOOK2" Condition="'$(TvrmsmithAnalyzersScopeToChanged)' != 'false'"
