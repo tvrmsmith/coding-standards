@@ -212,9 +212,16 @@ items.Should().AllSatisfy(item => item.Age.Should().BePositive());
 ```
 
 `for`, `foreach`, `while`, `do` and a delegate passed to `ForEach` are all the same loop to the
-rule, and so is a local function the loop calls. An `AssertionScope` that encloses the whole loop
-is exempt, because it collects every iteration's failure. One opened inside the loop body is not:
-it throws at the end of the first failing iteration.
+rule, and so is a local function the loop calls. It reports once per loop, however many assertions
+the loop repeats. An `AssertionScope` that encloses the whole loop is exempt, because it collects
+every iteration's failure. One opened inside the loop body is not: it throws at the end of the
+first failing iteration.
+
+Three shapes are not case loops and are exempt: a fixed-count `for` with constant bounds, such as
+`for (var i = 0; i < 3; i++)`, which repeats an action; a `foreach` over an inline table of three
+or fewer items written in its header, such as `foreach (var age in new[] { 1, 2, 3 })`; and a
+poll's deadline guard, an assertion whose subject reads the clock, such as
+`DateTime.UtcNow.Should().BeBefore(deadline)` inside a `while` that waits.
 
 ## Audit Trail Pattern
 
