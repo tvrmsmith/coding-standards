@@ -222,8 +222,12 @@ source states the text as a constant (the `sql` argument of a `Sql` call, the `S
 `MigrationSqlStatements.cs` classifies it:
 
 1. The text is split into statements at each `;` outside a `'string'`, a `"quoted"` or
-   `[bracketed]` name, a `$tag$` dollar-quoted body and a comment. Comments are dropped, and
-   block comments nest.
+   `[bracketed]` name, a `$tag$` dollar-quoted body and a comment, and at each `GO` batch
+   separator. Comments are dropped, and block comments nest. A statement also ends before
+   `CREATE`, `ALTER`, `DROP`, `COMMENT`, `EXEC` or `EXECUTE`, so text without `;` cannot hide an
+   index or a constraint behind a backfill. The exceptions are those words naming a privilege
+   (after `GRANT`, `REVOKE` or a comma) and a trigger's `EXECUTE FUNCTION` or
+   `EXECUTE PROCEDURE`.
 2. A statement has no EF API when its leading words, ignoring case, are in
    `NoModelApiStatements`: `CREATE [OR REPLACE] FUNCTION`, `CREATE [OR REPLACE] TRIGGER`,
    `CREATE [OR REPLACE] VIEW`, `CREATE MATERIALIZED VIEW`, `DROP FUNCTION`, `DROP TRIGGER`,

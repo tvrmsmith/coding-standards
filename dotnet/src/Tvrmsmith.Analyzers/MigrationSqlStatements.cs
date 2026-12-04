@@ -12,9 +12,10 @@ namespace Tvrmsmith.Analyzers;
 /// <remarks>
 /// <para>
 /// The text is split into statements at each <c>;</c> outside a string, a quoted identifier, a
-/// dollar-quoted body and a comment. It is silent only when every statement is in
-/// <see cref="NoModelApiStatements"/> or is an expression or partial index. Anything else reports,
-/// whether the model can express it (an index, a check constraint, an extension, a column alter)
+/// dollar-quoted body and a comment, at each <c>GO</c>, and before a word that starts another
+/// statement, so text without <c>;</c> cannot hide an index behind a backfill. It is silent only
+/// when every statement is in <see cref="NoModelApiStatements"/> or is an expression or partial
+/// index. Anything else reports, whether the model can express it (an index, a check constraint, an extension, a column alter)
 /// or the classifier does not recognise it, as does text that is empty, ends inside a quote or
 /// a comment, or holds a quote whose end it cannot find safely: an <c>E'...'</c> escape string, a
 /// string with a backslash, or a bracket holding a quote or a comment. So a function or trigger
@@ -150,25 +151,56 @@ internal static class MigrationSqlStatements
     private static ImmutableArray<string> Words(string statement) =>
         statement.Split(' ').ToImmutableArray();
 
-    private static List<IReadOnlyList<Token>> SplitStatements(IEnumerable<Token> tokens)
+    /// <summary>
+    /// The statements of <paramref name="tokens"/>, split at each <c>;</c> and each <c>GO</c> batch
+    /// separator, and before each word that starts a statement (<see cref="StartsStatement"/>).
+    /// </summary>
+    private static List<IReadOnlyList<Token>> SplitStatements(IReadOnlyList<Token> tokens)
     {
         var statements = new List<IReadOnlyList<Token>>();
         var current = new List<Token>();
-        foreach (var token in tokens)
+        for (var i = 0; i < tokens.Count; i++)
         {
-            if (token is { Kind: TokenKind.Symbol, Text: ";" })
+            var token = tokens[i];
+            if (token is { Kind: TokenKind.Symbol, Text: ";" } || token.IsWord("GO"))
+            {
+                AddIfAny(statements, current);
+                current = new List<Token>();
+                continue;
+            }
+
+            if (i > 0 && StartsStatement(tokens, i))
             {
                 AddIfAny(statements, current);
                 current = new List<Token>();
             }
-            else
-            {
-                current.Add(token);
-            }
+
+            current.Add(token);
         }
 
         AddIfAny(statements, current);
         return statements;
+    }
+
+    /// <summary>
+    /// Words that start a statement the model could express, or one that runs other SQL, so text
+    /// without <c>;</c> between statements cannot hide one behind a statement with no EF API.
+    /// </summary>
+    private static readonly ImmutableArray<string> StatementStarts = ImmutableArray.Create("CREATE", "ALTER", "DROP", "COMMENT", "EXEC", "EXECUTE");
+
+    /// <summary>
+    /// Whether the token at <paramref name="index"/> is a <see cref="StatementStarts"/> word that
+    /// starts a statement. After <c>GRANT</c>, <c>REVOKE</c> or a comma it names a privilege, and
+    /// <c>EXECUTE FUNCTION</c> or <c>EXECUTE PROCEDURE</c> is the action of a PostgreSQL trigger.
+    /// </summary>
+    private static bool StartsStatement(IReadOnlyList<Token> tokens, int index)
+    {
+        var previous = tokens[index - 1];
+        var namesPrivilege = previous.IsWord("GRANT") || previous.IsWord("REVOKE") || previous is { Kind: TokenKind.Symbol, Text: "," };
+        var triggerAction = tokens[index].IsWord("EXECUTE")
+            && index + 1 < tokens.Count
+            && (tokens[index + 1].IsWord("FUNCTION") || tokens[index + 1].IsWord("PROCEDURE"));
+        return StatementStarts.Any(tokens[index].IsWord) && !namesPrivilege && !triggerAction;
     }
 
     private static void AddIfAny(List<IReadOnlyList<Token>> statements, List<Token> statement)

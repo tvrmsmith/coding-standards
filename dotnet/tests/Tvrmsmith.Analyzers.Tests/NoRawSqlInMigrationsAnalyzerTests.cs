@@ -322,10 +322,18 @@ public class NoRawSqlInMigrationsAnalyzerTests
     [InlineData("CREATE UNIQUE INDEX IX_Orders_Open ON Orders (Number) WHERE Closed IS NULL")]
     [InlineData("-- backfill; then grant\n/* CREATE INDEX x ON y (z); */ UPDATE Orders SET Total = 0; GRANT SELECT ON Orders TO reporting;")]
     [InlineData("/* outer /* inner */ CREATE INDEX x ON y (z); */ UPDATE Orders SET Total$Net = 0")]
+    [InlineData("CREATE VIEW OpenOrders AS SELECT Id FROM Orders\nGO\nGRANT SELECT ON OpenOrders TO reporting")]
+    [InlineData("GRANT SELECT, CREATE, ALTER ON SCHEMA sales TO reporting\nREVOKE EXECUTE ON FUNCTION audit() FROM reporting")]
+    [InlineData("CREATE TRIGGER audit AFTER INSERT OR UPDATE ON Orders FOR EACH ROW EXECUTE PROCEDURE audit()\nGRANT SELECT ON Orders TO reporting")]
     public Task SilentOnStatementsWithNoModelApi(string sql) => RunSql(sql, reported: false);
 
     [Theory]
     [InlineData("UPDATE Orders SET Total = 0; CREATE INDEX IX_Orders_Total ON Orders (Total)")]
+    [InlineData("UPDATE Orders SET Total = 0\nCREATE INDEX IX_Orders_Total ON Orders (Total)")]
+    [InlineData("GRANT SELECT ON Orders TO reporting\nALTER TABLE Orders ADD CONSTRAINT CK_Orders_Total CHECK (Total >= 0)")]
+    [InlineData("CREATE VIEW OpenOrders AS SELECT Id FROM Orders\nGO\nCREATE INDEX IX_Orders_Total ON Orders (Total)")]
+    [InlineData("UPDATE Orders SET Total = 0\nCOMMENT ON TABLE Orders IS 'Placed orders'")]
+    [InlineData("UPDATE Orders SET Total = 0\nEXEC sp_executesql N'CREATE INDEX IX_Orders_Total ON Orders (Total)'")]
     [InlineData("CREATE POLICY tenant ON Orders USING (TenantId = current_setting('app.tenant')::int)")]
     [InlineData("CREATE TRIGGER audit AFTER INSERT ON Orders BEGIN SELECT 1; END")]
     [InlineData("UPDATE Orders SET Note = 'unterminated")]
