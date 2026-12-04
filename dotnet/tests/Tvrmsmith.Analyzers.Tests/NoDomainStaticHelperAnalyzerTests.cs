@@ -493,6 +493,27 @@ public class NoDomainStaticHelperAnalyzerTests
     [Fact]
     public Task SilentInADomainTestAssembly() => Run(SilentHelper, "Acme.Orders.Domain.Tests");
 
+    [Theory]
+    [InlineData("Acme.Domain.Test")]
+    [InlineData("Acme.Domain.Testing")]
+    [InlineData("Acme.Domain.IntegrationTest")]
+    [InlineData("Acme.Domain.IntegrationTests")]
+    [InlineData("Acme.Domain.TestHelpers")]
+    [InlineData("Acme.Domain.Test2")]
+    [InlineData("Acme.Test.Domain")]
+    public Task SilentInADomainAssemblyWithATestNamedSegment(string assemblyName) =>
+        Run(SilentHelper, assemblyName);
+
+    [Theory]
+    [InlineData("Acme.Domain.Testimonials")]
+    [InlineData("Acme.Domain.Contest")]
+    [InlineData("Acme.Domain.Latest")]
+    [InlineData("Acme.Domain.Testable")]
+    [InlineData("Acme.Domain.Tests2")]
+    [InlineData("Acme.Domain.tests")]
+    public Task ReportsInADomainAssemblyWhoseSegmentOnlyLooksTestNamed(string assemblyName) =>
+        Run(Helper, assemblyName);
+
     [Fact]
     public Task ReportsInAnAssemblyNamedDomain() => Run(Helper, "Domain");
 
