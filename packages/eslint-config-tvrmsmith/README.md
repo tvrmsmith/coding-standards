@@ -88,6 +88,9 @@ Guideline ids are the rows of the enforcement mapping. Severity convention: **er
 mechanical shapes with one right answer, **warn** where the guideline admits a legitimate exception
 or the fix is a judgment call.
 
+`no-raw-sql-in-migrations` (Roslyn's `TVRM0010`) has no ESLint half: it reads raw SQL handed to an
+EF Core migration, and TypeScript has no EF Core.
+
 ### base — the assertion guidelines that need no React (test files only)
 
 | Rule | Severity | Guideline |
