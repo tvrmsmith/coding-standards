@@ -37,6 +37,7 @@ src/Tvrmsmith.Analyzers/
   NoReflectionMemberWriteAnalyzer.cs         # TVRM0009
   TestProjectRecognition.cs                  # decides which compilations are test projects
   NoRawSqlInMigrationsAnalyzer.cs            # TVRM0010
+  MigrationSqlStatements.cs                  # which migration SQL TVRM0010 reports
   NoSubtypeBranchingAnalyzer.cs              # TVRM0011, every C# subtype test
   SubtypeTestScope.cs                        # which subtype tests TVRM0011 reports
   NoAssertionInLoopAnalyzer.cs               # TVRM0012
@@ -79,7 +80,7 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0007` | `no-anonymous-object-comparison` | an anonymous-object subject compared with an anonymous-object expectation |
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
 | `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
-| `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation`; test projects skipped |
+| `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL the EF model could express, handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation`; test projects skipped |
 | `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
 | `TVRM0012` | `no-assertion-in-loop` | a loop in a test method that asserts once per iteration, outside an `AssertionScope` around the loop, reported once per loop |
 | `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
@@ -233,9 +234,10 @@ dotnet run --project tools/MeasureA5 -- <repo-root> [--sample N]
 ### TVRM0010 no-raw-sql-in-migrations
 
 Raw SQL in a migration escapes the model, and with it the review a model change gets: nothing in
-the model records a trigger, a policy or a backfill a migration added by hand. The rule is about
-that concept, not about one method name, so it reports every way C# source can hand EF Core a raw
-statement:
+the model records an index, a constraint or a policy a migration added by hand. The rule is about
+that concept, not about one method name, so it finds every way C# source can hand EF Core a raw
+statement. Where a form states its SQL as a constant, the text then decides whether it reports, as
+the classification below describes:
 
 | Form | Reported at |
 |---|---|
@@ -245,13 +247,49 @@ statement:
 | a late-bound call to `Sql` through `dynamic`, on a `dynamic` receiver or with a `dynamic` argument | the call |
 | `new SqlOperation { Sql = ... }`, target-typed `new()` included | the construction |
 | `new` of any type derived from `SqlOperation`, or `new T()` with `T` constrained to one | the construction |
+| `Sql` set on an operation that already exists: assigned, compounded or deconstructed into | the `Sql` it sets |
 
 Every raw statement a migration runs is a `SqlOperation`, and source that names it can produce one
-only by calling `Sql` or by constructing the operation, so those rows cover the concept. Reflection
+only by calling `Sql` or by constructing the operation, so those rows cover the concept. Setting
+`Sql` afterwards replaces the text a construction was classified on, so it is checked too. Reflection
 is the one route left open: a method or type named by a string at run time has no symbol an
 analyzer can see, so `GetMethod("Sql")` or `Activator.CreateInstance` is a review matter. A helper extension
 that wraps `Sql` reports once, inside the helper, because that is where the SQL is written and where
 its waiver belongs; the migrations calling the helper stay silent.
+
+Of those, it reports only SQL the EF model could express, and SQL it cannot place. Where the
+source states the text as a constant (the `sql` argument of a `Sql` call, the `Sql` that a
+`new SqlOperation { ... }` initializer sets, or the `Sql` a plain assignment sets),
+`MigrationSqlStatements.cs` classifies it:
+
+1. The text is split into statements at each `;` outside a `'string'`, a `"quoted"` or
+   `[bracketed]` name, a `$tag$` dollar-quoted body and a comment, and at each `GO` batch
+   separator. Comments are dropped, and block comments nest. A statement also ends before
+   `CREATE`, `ALTER`, `DROP`, `COMMENT`, `EXEC` or `EXECUTE`, so text without `;` cannot hide an
+   index or a constraint behind a backfill. The exceptions are those words naming a privilege
+   (after `GRANT`, `REVOKE` or a comma), a trigger's `EXECUTE FUNCTION` or
+   `EXECUTE PROCEDURE`, and `COMMENT` not followed by `ON`, which is a column a backfill or a
+   view names.
+2. A statement has no EF API when its leading words, ignoring case, are in
+   `NoModelApiStatements`: `CREATE [OR REPLACE] FUNCTION`, `CREATE [OR REPLACE] TRIGGER`,
+   `CREATE [OR REPLACE] VIEW`, `CREATE MATERIALIZED VIEW`, `DROP FUNCTION`, `DROP TRIGGER`,
+   `DROP [MATERIALIZED] VIEW`, `GRANT`, `REVOKE`, `INSERT`, `UPDATE` and `DELETE`. Or when it is
+   `CREATE [UNIQUE] INDEX ... ON table (...)` and its key list holds anything but names, keywords
+   such as `DESC` and commas (an expression index), or a `WHERE` follows the key list (a partial
+   index).
+3. The text is silent only when it has at least one statement and every statement has no EF API.
+   Anything else reports. That covers the statements the model can express (`CREATE INDEX` on
+   plain columns, `DROP INDEX`, a check constraint added or dropped, `CREATE EXTENSION`, a column
+   alter of type, default or nullability). It also covers whatever the classifier does not
+   recognise, such as a row-level security policy, along with empty text, text that ends
+   inside a quote or a comment, and text holding a quote whose end it cannot find safely: an
+   `E'...'` escape string, a string with a backslash, or a bracket holding a quote or a comment.
+
+When unsure, it reports. A text mixing a backfill with a `CREATE INDEX` reports. A function or
+trigger body written between `BEGIN` and `END` without dollar quotes splits at its inner `;` into
+fragments that match nothing, so it reports. Text that is not a constant, such as a variable, an
+interpolation of non-constants, a late-bound call, a method group or a type derived from
+`SqlOperation`, reports, because the text cannot be read.
 
 Test projects are skipped, as `TestProjectRecognition.cs` decides them. A `Sql` call there is a
 test double stubbing or verifying the builder, not a migration.
@@ -273,8 +311,11 @@ How the scope is decided, and how to change it:
   read from the model and reviewed with it. A custom `IMigrationsSqlGenerator` that writes SQL for
   a custom `MigrationOperation` is provider infrastructure, registered on the context rather than
   written in a migration, and is not reported either.
-- **One place to adjust.** `RawSqlEntryPoints` in `NoRawSqlInMigrationsAnalyzer.cs` holds the
-  symbols that count as raw SQL and nothing else decides it. Tightening to migrations only is a
+- **Two places to adjust.** `MigrationSqlStatements.cs` holds the statement lists: moving a
+  statement between reported and silent after re-measuring is an edit to `NoModelApiStatements`
+  or to the index check beside it, and nowhere else. `RawSqlEntryPoints` in
+  `NoRawSqlInMigrationsAnalyzer.cs` holds the symbols that count as raw SQL and nothing else
+  decides it. Tightening to migrations only is a
   check there that the containing type derives from `Migration`. That drops the SQL a helper wraps
   rather than moving its report to the helper's callers, since a caller invokes the helper, not
   `Sql`. Dropping a row of the table above is removing its symbol there.

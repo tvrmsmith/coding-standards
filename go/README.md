@@ -73,6 +73,9 @@ not exist until a config declares it.
 | `tvrmsmith-combine-assertions` | `combine-assertions-on-same-object` | A1 | consecutive testify assertions picking one object apart, and a length assertion followed by indexing into the same collection |
 | `tvrmsmith-no-comments` | `no-comments` | Comments | every comment but a doc comment, a tool directive or suppression, or one in a generated file |
 
+`no-raw-sql-in-migrations` (Roslyn's `TVRM0010`) has no Go half: it reads raw SQL handed to an EF
+Core migration, and Go has no EF Core.
+
 One `register.Plugin` call per rule rather than one plugin holding every analyzer: the registered
 name *is* the linter name in the config, so a name per rule is what lets each be enabled,
 disabled and configured on its own.

@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Consumer.Migrations;
 
 // TVRM0010 no-raw-sql-in-migrations.
-public class AddAuditTrigger : Migration
+public class AddCreatedIndex : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder) =>
-        migrationBuilder.Sql("CREATE TRIGGER audit AFTER INSERT ON Orders BEGIN SELECT 1; END");
+        migrationBuilder.Sql("CREATE INDEX IX_Orders_Created ON Orders (Created)");
 }
