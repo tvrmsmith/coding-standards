@@ -347,7 +347,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Whether a fetched setter is only inspected, which writes nothing: tested for null by
     /// <c>== null</c>, <c>!= null</c> or a <c>Should().BeNull()</c> statement, the shape of a test
-    /// that a property has no setter; matched by a pattern that binds nothing, such as
+    /// that a property has no setter; compared by a built-in <c>==</c> or <c>!=</c>
+    /// (<see cref="IsEqualityTest"/>); matched by a pattern that binds nothing, such as
     /// <c>is null</c> or <c>is { IsPublic: false }</c>; or read through <c>.</c> or <c>?.</c> for
     /// metadata that cannot lead back to it (<see cref="Classify"/>). Any form that keeps the
     /// setter, such as <c>is { } setter</c> or <c>Should().Subject</c>, is not. The same holds for
@@ -371,7 +372,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         return parent switch
         {
             IIsPatternOperation test => BindsNothing(test.Pattern),
-            IBinaryOperation binary => IsNullComparison(binary, child),
+            IBinaryOperation binary => IsEqualityTest(binary, child),
             IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Should" } should } =>
                 IsNullAssertionStatement(should),
             IPropertyReferenceOperation read => IsInspectingRead(read, read.Property, read.Type, symbols),
@@ -379,6 +380,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
                 && IsInspectingRead(call, call.TargetMethod, call.Type, symbols),
             IConditionalAccessOperation access when ReferenceEquals(access.Operation, child) =>
                 IsOnlyInspected(ConditionalInstance(access.WhenNotNull), symbols),
+            IConditionalAccessOperation access => IsOnlyInspected(access, symbols),
             _ => false,
         };
     }
@@ -473,13 +475,16 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// The placeholder for the value a <c>?.</c> tested, found by following the access chain on the
-    /// right of it back to where it starts, or null when the value is passed on as an argument.
+    /// right of it, through the receiver of an extension call, back to where it starts; or null
+    /// when the chain holds a form not followed here.
     /// </summary>
     private static IOperation? ConditionalInstance(IOperation? operation) => operation switch
     {
         IConditionalAccessInstanceOperation instance => instance,
         IConditionalAccessOperation inner => ConditionalInstance(inner.Operation),
         IMemberReferenceOperation member => ConditionalInstance(member.Instance),
+        IInvocationOperation { Instance: null, TargetMethod.IsExtensionMethod: true } call =>
+            ConditionalInstance(Argument(call, 0)),
         IInvocationOperation call => ConditionalInstance(call.Instance),
         IConversionOperation conversion => ConditionalInstance(conversion.Operand),
         _ => null,
@@ -490,7 +495,12 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         && ReferenceEquals(assertion.Instance, should)
         && assertion.Parent is IExpressionStatementOperation;
 
-    private static bool IsNullComparison(IBinaryOperation binary, IOperation operand)
+    /// <summary>
+    /// Whether <c>==</c> or <c>!=</c> only tests its operand: against <c>null</c>, or through a
+    /// built-in equality such as a string's or a reference's, which yields a <c>bool</c>. A
+    /// user-defined operator runs code that is handed the operand.
+    /// </summary>
+    private static bool IsEqualityTest(IBinaryOperation binary, IOperation operand)
     {
         if (binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals))
         {
@@ -498,7 +508,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         }
 
         var other = ReferenceEquals(binary.LeftOperand, operand) ? binary.RightOperand : binary.LeftOperand;
-        return IsNullConstant(other);
+        return binary.OperatorMethod is null || IsNullConstant(other);
     }
 
     private static bool IsNullConstant(IOperation operation) =>

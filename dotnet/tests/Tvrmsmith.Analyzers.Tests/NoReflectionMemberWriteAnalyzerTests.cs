@@ -89,6 +89,9 @@ public class NoReflectionMemberWriteAnalyzerTests
     [InlineData("""foreach (var rune in {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.EnumerateRunes()) { }""")]
     [InlineData("""var parameters = new ParameterInfo[1]; {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetParameters().CopyTo(parameters, 0);""")]
     [InlineData("""ref readonly char first = ref {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.GetPinnableReference();""")]
+    [InlineData("""var name = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}?.Name.AsSpan().ToString();""")]
+    [InlineData("""var name = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}?.Name;""")]
+    [InlineData("""var same = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}! == typeof(Order).GetMethod("Reset");""")]
     public Task FiresOnAMemberOfTheSetterThatRunsOrHandsItOn(string body) =>
         Fires(body, "PropertyInfo.SetMethod");
 
@@ -453,7 +456,8 @@ public class NoReflectionMemberWriteAnalyzerTests
     /// <summary>The shape of a test that a property's setter is hidden, which writes nothing.</summary>
     [Fact]
     public Task SilentOnReadingTheMetadataOfAFetchedSetter() =>
-        Silent(
+        Verify.Silent(
+            InATest(
             """
             var property = typeof(Order).GetProperty("Id")!;
                     var isPublic = property.SetMethod!.IsPublic;
@@ -465,7 +469,12 @@ public class NoReflectionMemberWriteAnalyzerTests
                     var voidReturn = property.SetMethod is { ReturnParameter.ParameterType.Name: "Void" };
                     var nameLength = property.SetMethod!.Name.Length;
                     var named = property.SetMethod!.Name.StartsWith("set_", StringComparison.Ordinal);
-            """);
+                    property.SetMethod?.IsPublic.Should().BeNull();
+                    var isSetter = property.SetMethod!.Name == "set_Id";
+                    var isNotSetter = property.SetMethod?.Name != "set_Id";
+                    var matches = property.SetMethod!.Name is "set_Id";
+                    var sameParameter = property.SetMethod!.ReturnParameter == (object)property;
+            """) + Assertions);
 
     [Fact]
     public Task SilentOnFetchingAMethodThatIsNotASetter() =>
