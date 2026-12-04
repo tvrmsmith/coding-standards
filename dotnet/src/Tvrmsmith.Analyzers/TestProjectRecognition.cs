@@ -16,15 +16,15 @@ namespace Tvrmsmith.Analyzers;
 /// </para>
 /// <para>
 /// A compilation is a test project when it references a test framework assembly in
-/// <see cref="FrameworkAssemblies"/>, which is what lets it hold tests, whatever it is named. Its
-/// name does not count: the shared builder and support libraries tests lean on, such as
-/// <c>Acme.TestSupport</c> or <c>Acme.Testing</c>, reference no framework, and they are where a
-/// test-only rule sends the code it refuses in a test.
+/// <see cref="FrameworkAssemblies"/>, or its assembly name is a test name. The name half keeps the
+/// shared builder and support libraries tests lean on, such as <c>Acme.TestSupport</c> or
+/// <c>Acme.Testing</c>, in scope: they reference no framework, and without it a test-only rule
+/// would send the code it refuses in a test one project over.
 /// </para>
 /// <para>
 /// An assembly name is a test name when a <c>.</c>-separated segment is test-named
-/// (<see cref="IsTestAssemblyName"/>), which keeps test assemblies such as <c>Acme.Domain.Tests</c>
-/// out of a rule scoped by name. It is case-sensitive, and a segment that starts with <c>Test</c>
+/// (<see cref="IsTestAssemblyName"/>), which also keeps test assemblies such as
+/// <c>Acme.Domain.Tests</c> out of a rule scoped by name. It is case-sensitive, and a segment that starts with <c>Test</c>
 /// needs an uppercase letter or a digit next, so <c>Testimonials</c>, <c>Contest</c> and
 /// <c>Latest</c> stay out.
 /// </para>
@@ -48,7 +48,8 @@ internal static class TestProjectRecognition
 
     internal static bool IsTestProject(Compilation compilation) =>
         compilation.ReferencedAssemblyNames.Any(reference =>
-            FrameworkAssemblies.Contains(reference.Name, StringComparer.OrdinalIgnoreCase));
+            FrameworkAssemblies.Contains(reference.Name, StringComparer.OrdinalIgnoreCase))
+        || IsTestAssemblyName(compilation.AssemblyName);
 
     /// <summary>
     /// Whether any <c>.</c>-separated segment of <paramref name="assemblyName"/> ends with

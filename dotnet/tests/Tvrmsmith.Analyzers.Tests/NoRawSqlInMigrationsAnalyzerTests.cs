@@ -30,6 +30,11 @@ public class NoRawSqlInMigrationsAnalyzerTests
         .Single(attribute => attribute.Key == "EntityFrameworkCoreVersion")
         .Value!;
 
+    private static readonly string XunitVersion = Assembly.GetExecutingAssembly()
+        .GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(attribute => attribute.Key == "XunitVersion")
+        .Value!;
+
     private static Task Run(string source) => RunFiles(("Migration.cs", Usings + source));
 
     private static Task RunFiles(params (string Name, string Source)[] files)
@@ -332,12 +337,42 @@ public class NoRawSqlInMigrationsAnalyzerTests
         return test.RunAsync(CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData("Orders.Data.Tests", false)]
+    [InlineData("Orders.Data", true)]
+    public Task SilentInATestProject(string assemblyName, bool referencesXunit)
+    {
+        var test = new Test(withEntityFrameworkCore: true, assemblyName)
+        {
+            TestCode = Usings + """
+                public static class MigrationStubs
+                {
+                    public static void Verify(MigrationBuilder migrationBuilder) =>
+                        migrationBuilder.Sql("CREATE INDEX IX_Orders_Created ON Orders (Created)");
+                }
+                """,
+        };
+        if (referencesXunit)
+        {
+            test.ReferenceAssemblies = test.ReferenceAssemblies.AddPackages([new PackageIdentity("xunit", XunitVersion)]);
+        }
+
+        return test.RunAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The harness names its compilation <c>TestProject</c>, which test-project recognition
+    /// accepts, so every test names it <paramref name="assemblyName"/> instead.
+    /// </summary>
     private sealed class Test : CSharpAnalyzerTest<NoRawSqlInMigrationsAnalyzer, DefaultVerifier>
     {
-        public Test(bool withEntityFrameworkCore) =>
+        public Test(bool withEntityFrameworkCore, string assemblyName = "Orders.Data")
+        {
             ReferenceAssemblies = withEntityFrameworkCore
                 ? ReferenceAssemblies.Net.Net80.AddPackages(
                     [new PackageIdentity("Microsoft.EntityFrameworkCore.Relational", EntityFrameworkCoreVersion)])
                 : ReferenceAssemblies.Net.Net80;
+            SolutionTransforms.Add((solution, projectId) => solution.WithProjectAssemblyName(projectId, assemblyName));
+        }
     }
 }

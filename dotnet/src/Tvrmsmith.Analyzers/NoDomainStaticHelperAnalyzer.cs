@@ -29,11 +29,11 @@ namespace Tvrmsmith.Analyzers;
 /// helpers, and are exempt too.
 /// </para>
 /// <para>
-/// Two shapes are exempt by what the method takes or returns. A factory that returns an error or
-/// result type (<see cref="IsErrorOrResultFactory"/>) is the Result-pattern idiom, not misplaced
-/// behaviour. A helper whose first parameter is an enum declared in the same project
-/// (<see cref="TakesDomainEnumFirst"/>) has nowhere else to live, because a C# enum cannot carry
-/// methods.
+/// A factory in an error catalog that returns an error or result type
+/// (<see cref="IsErrorCatalogFactory"/>) is the Result-pattern idiom, not misplaced behaviour. The
+/// catalog half matters: a helper elsewhere that returns a <c>Result</c> is still domain behaviour
+/// away from its type. A helper on an enum is reported too; its fix is an extension method, which
+/// this rule already allows.
 /// </para>
 /// <para>
 /// C# 14 extension blocks surface as nested types of <see cref="TypeKind"/> <c>Extension</c>, whose
@@ -68,6 +68,8 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
     internal const string DefaultDomainAssemblyPattern = @"(^|\.)Domain(\.|$)";
 
     private static readonly Regex DefaultDomainSegment = Build(DefaultDomainAssemblyPattern);
+
+    private const string ErrorCatalogSuffix = "Errors";
 
     private static readonly ImmutableArray<string> ErrorOrResultTypeNames = ImmutableArray.Create("Error", "Result");
 
@@ -198,16 +200,20 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
         && !method.IsExtensionMethod
         && !method.IsAbstract
         && !method.IsVirtual
-        && !IsErrorOrResultFactory(method)
-        && !TakesDomainEnumFirst(method);
+        && !IsErrorCatalogFactory(method);
 
     /// <summary>
-    /// Whether the method returns a type named <c>Error</c> or <c>Result</c>, of any arity and from
-    /// any assembly, or a type deriving from one, such as <c>Result&lt;T&gt;</c> or
-    /// <c>NotFoundError : Error</c>.
+    /// Whether the method sits in a class named <c>*Errors</c> and returns a type named <c>Error</c>
+    /// or <c>Result</c>, of any arity and from any assembly, or a type deriving from one, such as
+    /// <c>Result&lt;T&gt;</c> or <c>NotFoundError : Error</c>.
     /// </summary>
-    private static bool IsErrorOrResultFactory(IMethodSymbol method)
+    private static bool IsErrorCatalogFactory(IMethodSymbol method)
     {
+        if (!method.ContainingType.Name.EndsWith(ErrorCatalogSuffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         for (var type = method.ReturnType; type is not null; type = type.BaseType)
         {
             if (ErrorOrResultTypeNames.Contains(type.Name))
@@ -219,7 +225,4 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool TakesDomainEnumFirst(IMethodSymbol method) =>
-        method.Parameters.FirstOrDefault()?.Type is { TypeKind: TypeKind.Enum } enumType
-        && SymbolEqualityComparer.Default.Equals(enumType.ContainingAssembly, method.ContainingAssembly);
 }

@@ -61,10 +61,40 @@ assert_only_s3776() {
   [ -z "$others" ] || fail "$1: Sonar rules other than S3776 reported: $others"
 }
 
-# And for EF Core, which CustomRuleViolations.cs references so TVRM0010 has a migration to report.
+# And for EF Core, which MigrationViolations.cs references so TVRM0010 has a migration to report.
 ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCoreVersion>.*/\1/p' \
   "$dotnet_root/Directory.Build.props")"
 [ -n "$ef_version" ] || fail "could not read EntityFrameworkCoreVersion from Directory.Build.props"
+
+migrations_cs="$dotnet_root/tests/Consumer/Migrations/MigrationViolations.cs"
+
+# TVRM0010 skips test projects, and every consumer below references xunit so TVRM0009 has a test
+# project to report in. So, as in tests/Consumer, the migration builds in a sibling project under
+# the consumer's Migrations/, which the consumer references. Arguments: the consumer directory,
+# the sibling's TreatWarningsAsErrors, and any further item for its ItemGroup.
+add_migrations_project() {
+  mkdir -p "$1/Migrations"
+  cp "$migrations_cs" "$1/Migrations/"
+  cat > "$1/Migrations/Migrations.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>$2</TreatWarningsAsErrors>
+    <WarningsAsErrors />
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
+    ${3:-}
+  </ItemGroup>
+</Project>
+EOF
+}
+
+# The consumer's half of that: compile none of the sibling's sources, and reference it.
+migrations_reference='<Compile Remove="Migrations/**" />
+    <ProjectReference Include="Migrations/Migrations.csproj" />'
 
 # The hook's diagnostics guard expects every DLL and globalconfig staged here to be injected, so
 # one an older layout left behind would refuse every commit. Staging has to clear it.
@@ -109,7 +139,8 @@ build_consumer() {
 }
 
 echo "==> Baseline build (no injection)"
-rm -rf "$dotnet_root/tests/Consumer/obj" "$dotnet_root/tests/Consumer/bin"
+rm -rf "$dotnet_root/tests/Consumer/obj" "$dotnet_root/tests/Consumer/bin" \
+  "$dotnet_root/tests/Consumer/Migrations/obj" "$dotnet_root/tests/Consumer/Migrations/bin"
 baseline="$(unset CustomAfterMicrosoftCommonProps; build_consumer)"
 if grep -qE '\b(FAA[0-9]{4}|TVRM[0-9]{4}|S[0-9]{3,4})\b' <<<"$baseline"; then
   grep -E '\b(FAA[0-9]{4}|TVRM[0-9]{4}|S[0-9]{3,4})\b' <<<"$baseline" | head -5 >&2
@@ -119,7 +150,8 @@ grep -q 'Build succeeded' <<<"$baseline" || fail "baseline build did not succeed
 echo "    clean: no FAA, TVRM or Sonar diagnostics, build succeeded"
 
 echo "==> Injected build (CustomAfterMicrosoftCommonProps)"
-rm -rf "$dotnet_root/tests/Consumer/obj" "$dotnet_root/tests/Consumer/bin"
+rm -rf "$dotnet_root/tests/Consumer/obj" "$dotnet_root/tests/Consumer/bin" \
+  "$dotnet_root/tests/Consumer/Migrations/obj" "$dotnet_root/tests/Consumer/Migrations/bin"
 injected="$(CustomAfterMicrosoftCommonProps="$workdir/personal.props" build_consumer)"
 
 for id in "${injected_ids[@]}"; do
@@ -162,6 +194,7 @@ twae="$workdir/twae"
 mkdir -p "$twae"
 cp "$dotnet_root/tests/Consumer/SloppyAssertions.cs" \
    "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$complexity_cs" "$twae/"
+add_migrations_project "$twae" true
 
 cat > "$workdir/personal-twae.props" <<EOF
 <Project>
@@ -185,7 +218,7 @@ cat > "$twae/Twae.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
+    $migrations_reference
   </ItemGroup>
 </Project>
 EOF
@@ -250,6 +283,8 @@ pkgconsumer="$workdir/pkgconsumer"
 mkdir -p "$pkgconsumer"
 cp "$dotnet_root/tests/Consumer/SloppyAssertions.cs" \
    "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$complexity_cs" "$pkgconsumer/"
+add_migrations_project "$pkgconsumer" false \
+  "<PackageReference Include=\"Tvrmsmith.Analyzers\" Version=\"$pkg_version\" />"
 
 cat > "$pkgconsumer/nuget.config" <<EOF
 <configuration>
@@ -273,7 +308,7 @@ cat > "$pkgconsumer/PkgConsumer.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
+    $migrations_reference
     <!-- No PrivateAssets here on purpose: developmentDependency=true in the nuspec should be
          what keeps this from leaking downstream. -->
     <PackageReference Include="Tvrmsmith.Analyzers" Version="$pkg_version" />
@@ -350,12 +385,12 @@ echo "    ours stood aside: the target's Sonar ran with its defaults and its own
 #
 # Changed-file scoping.
 #
-# A throwaway git repository holding the three violation files, all committed, and then two of them
-# modified. The files carry disjoint id sets (SloppyAssertions.cs the FAA ones,
-# CustomRuleViolations.cs the TVRM ones, CognitiveComplexity.cs S3776), so "scoped correctly" and
-# "suppressed everything" are distinguishable, which is the failure this section exists to catch.
-# S3776 reaches the scoping script by a different route than the generated ids, so it is checked
-# on its own.
+# A throwaway git repository holding the four violation files, all committed, and then three of
+# them modified. The files carry disjoint id sets (SloppyAssertions.cs the FAA ones,
+# CustomRuleViolations.cs and MigrationViolations.cs the TVRM ones, CognitiveComplexity.cs S3776),
+# so "scoped correctly" and "suppressed everything" are distinguishable, which is the failure this
+# section exists to catch. S3776 reaches the scoping script by a different route than the
+# generated ids, so it is checked on its own.
 #
 echo "==> Changed-file scoping"
 
@@ -363,6 +398,7 @@ scoped="$workdir/scoped"
 mkdir -p "$scoped"
 cp "$dotnet_root/tests/Consumer/SloppyAssertions.cs" \
    "$dotnet_root/tests/Consumer/CustomRuleViolations.cs" "$complexity_cs" "$scoped/"
+add_migrations_project "$scoped" false
 
 cat > "$workdir/personal-scoped.props" <<EOF
 <Project>
@@ -382,7 +418,7 @@ cat > "$scoped/Scoped.csproj" <<EOF
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="$aa_version" />
     <PackageReference Include="xunit" Version="$xunit_version" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$ef_version" />
+    $migrations_reference
   </ItemGroup>
 </Project>
 EOF
@@ -413,6 +449,7 @@ echo "    clean tree: no injected diagnostics"
 
 printf '\n// touched\n' >> "$scoped/CustomRuleViolations.cs"
 printf '\n// touched\n' >> "$scoped/CognitiveComplexity.cs"
+printf '\n// touched\n' >> "$scoped/Migrations/MigrationViolations.cs"
 one_changed="$(build_scoped)"
 grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
@@ -427,7 +464,7 @@ done
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi
-echo "    two files modified: their ids (S3776 included) report, the other file's do not"
+echo "    three files modified: their ids (S3776 included) report, the other file's do not"
 
 # The escape hatch, on the same tree: the whole standing backlog is still one flag away.
 both="$(build_scoped -p:TvrmsmithAnalyzersScopeToChanged=false)"

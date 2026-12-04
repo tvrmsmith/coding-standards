@@ -146,7 +146,7 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
 10. `no-raw-sql-in-migrations`, Roslyn only (`TVRM0010`). Reports raw SQL handed to an EF Core
     migration: a call to `MigrationBuilder.Sql` or an override of it, `Sql` as a method group, and
     a `SqlOperation` built by hand. A legitimate use, such as a row-level security policy or a data
-    backfill, goes through a waiver.
+    backfill, goes through a waiver. Test projects are skipped.
     [`dotnet/README.md`](dotnet/README.md#tvrm0010-no-raw-sql-in-migrations) says how its scope is
     decided. Neither TypeScript nor Go has EF Core, so there is no counterpart.
 11. `no-subtype-branching`, Roslyn only (`TVRM0011`). Catches code that branches on which subtype
@@ -158,13 +158,13 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
     asserts once per iteration, because the first failing case stops the test and hides the rest,
     and reports it once per loop. The rewrite is a parameterised test with one case per row, or one
     assertion over the collected results. An `AssertionScope` around the whole loop, a fixed-count
-    `for`, a `foreach` over an inline table of three or fewer items, and a poll's deadline guard
-    are exempt. `dotnet/README.md` records how its scope is decided.
+    `for` whose body never reads its counter, and a poll's deadline guard are exempt. `dotnet/README.md` records how its scope is decided.
 13. `no-domain-static-helper`, Roslyn only (`TVRM0013`). In a domain project, recognised by an
     assembly-name regex, reports each public static method that is not an extension method on a
     type with no instance state or behaviour of its own or inherited. Constants, `static readonly`
-    fields and other static data, pure extension-method classes, factories returning an `Error` or
-    `Result` type, and helpers whose first parameter is an enum of the same project are exempt.
+    fields and other static data, pure extension-method classes, and factories in an `*Errors`
+    catalog returning an `Error` or `Result` type are exempt. A helper on an enum belongs in an
+    extension method.
     `dotnet/README.md` covers how the scope is decided.
 
 Go needs three of the thirteen and no more. `testifylint` covers A2 and most of A5 on its own,

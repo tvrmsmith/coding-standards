@@ -117,13 +117,13 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # files. See "Rules that cannot be switched off" in dotnet/README.md.
 #
 # TVRM0009 no-reflection-member-write: any reflection-based write to a property or field. It only
-# fires in a compilation TestProjectRecognition accepts as a test project: one that references a
-# test framework. Its name plays no part.
+# fires in a compilation TestProjectRecognition accepts as a test project: a test framework
+# reference or a test-named assembly segment, so builder and support libraries are in scope.
 #
 # TVRM0010 no-raw-sql-in-migrations: raw SQL handed to an EF Core migration, through
 # MigrationBuilder.Sql or a hand-built SqlOperation. A legitimate use, such as a row-level security
 # policy or a data backfill, carries a waiver of its own, which the pre-commit lint asks for when
-# the SQL touches a changed line.
+# the SQL touches a changed line. Test projects are skipped.
 #
 # TVRM0011 no-subtype-branching: a test of which subtype a value is, against a hierarchy declared
 # in the compiling assembly whose base is a class that is not a record, or from inside the
@@ -131,14 +131,14 @@ dotnet_diagnostic.TVRM0008.severity = warning
 #
 # TVRM0012 no-assertion-in-loop: a loop in a test method that asserts on each iteration stops at
 # the first failing case and hides the rest. Reported once per loop. An AssertionScope around the
-# whole loop, a for loop with constant bounds, a foreach over an inline table of three or fewer
-# items, and a poll's deadline guard that reads the clock are exempt.
+# whole loop, a for loop with constant bounds whose body never reads its counter, and a poll's
+# deadline guard that reads the clock are exempt.
 #
 # TVRM0013 no-domain-static-helper: a public static helper in a domain project. A static class,
 # or any class, struct, record or interface with no instance state or behaviour of its own or
 # inherited, reported for each public static method that is not an extension method. Constants,
-# static readonly fields and other static data are exempt, as are methods returning an Error or
-# Result type and methods whose first parameter is an enum of the same project. It is the
+# static readonly fields and other static data are exempt, as are methods of an *Errors catalog
+# returning an Error or Result type. A helper on an enum belongs in an extension method. It is the
 # enforcement home for "Logic lives with its data" in coding-standards/SKILL.md.
 #
 # By default a domain project is one whose assembly name has a `Domain` segment, `(^|\.)Domain(\.|$)`,

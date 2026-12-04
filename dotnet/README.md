@@ -79,7 +79,7 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0007` | `no-anonymous-object-comparison` | an anonymous-object subject compared with an anonymous-object expectation |
 | `TVRM0008` | `no-comments` | any comment but an XML doc comment on a declaration, a ReSharper, Rider or Sonar suppression comment, or one in generated code |
 | `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
-| `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation` |
+| `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation`; test projects skipped |
 | `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
 | `TVRM0012` | `no-assertion-in-loop` | a loop in a test method that asserts once per iteration, outside an `AssertionScope` around the loop, reported once per loop |
 | `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
@@ -134,10 +134,12 @@ alone, so a bundle later reassigned from a projection of the same shape still re
 **`TVRM0009` runs only in a test project, and `TestProjectRecognition.cs` alone decides what one
 is.** A compilation counts when it references a test framework (`xunit.core`, `xunit.v3.core`,
 `nunit.framework`, MSTest's `Microsoft.VisualStudio.TestPlatform.TestFramework` or `TUnit.Core`),
-whatever it is named. Its name does not count, so a shared builder or support library such as
-`Acme.TestSupport` or `Acme.Testing`, which references no framework, is out of scope: it is the test
-builder the rule's message tells a test to use. One that does reference a framework is in scope,
-and its writes go through a waiver. Changing the scope is an edit to that one file. Within it, a
+whatever it is named, or when a `.`-separated segment of its assembly name ends with `Test`, `Tests`
+or `Testing`, or starts with `Test` followed by an uppercase letter or a digit. The name half keeps
+shared builder and support libraries such as `Acme.TestSupport` or `Acme.Testing`, which reference
+no framework, in scope, so a write the rule refuses in a test cannot move into a builder unwaived;
+a builder that really must set an infrastructure-assigned member takes a waiver. The name check is
+case-sensitive, so `Acme.Testimonials`, `Acme.Contest` and `Acme.Latest` stay out. Changing the scope is an edit to that one file. Within it, a
 fetched setter that is only inspected, tested for null or read for metadata such as
 `SetMethod.IsPublic`, writes nothing and stays silent; a read that runs the setter or hands it on,
 such as `Invoke`, `CreateDelegate`, `MethodHandle`, `MetadataToken`, `Name` (a by-name lookup
@@ -167,11 +169,11 @@ extension method is reported on its own name, with the type's name as a second l
 adding a helper or making a type public or static blocks the commit and editing an unrelated line
 of a legacy helper does not. Constants, `static readonly` fields and every other static field or
 property are exempt whatever their type, as are extension methods and static abstract or virtual
-interface members. Two method shapes are exempt as well. A method returning a type named `Error`
-or `Result`, of any arity and from any assembly, or a type deriving from one, is an error-catalog
-factory in the Result-pattern idiom. A method whose first parameter is an enum declared in the
-same project is how behaviour lives next to an enum, since a C# enum cannot carry methods; an
-enum from another assembly, or one in a later parameter, does not exempt it. To measure the whole backlog rather than the changed lines, build with
+interface members. A method of a class named `*Errors` that returns a type named `Error` or
+`Result`, of any arity and from any assembly, or a type deriving from one, is an error-catalog
+factory in the Result-pattern idiom and is exempt too. The catalog half matters: a helper
+elsewhere that returns a `Result` is still domain behaviour away from its type, and reports. A
+helper on an enum reports as well; its fix is to make it an extension method, which is exempt. To measure the whole backlog rather than the changed lines, build with
 `-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`. It carries the `NotConfigurable` tag, so a
 waiver is its only exception; see "Rules that cannot be switched off".
 
@@ -191,11 +193,13 @@ They sit at the top of `NoAssertionInLoopAnalyzer.cs`:
   `Microsoft.VisualStudio.TestTools.UnitTesting`, the libraries `FAA0002` to `FAA0004` recognise.
 
 - *Fixed count*: a `for` whose one declared counter starts at a constant, is compared with `<` or
-  `<=` against a constant and steps with `++`, such as `for (var i = 0; i < 3; i++)`. It repeats
-  an action rather than iterating cases, so it is not a loop to the rule. A loop around it still is.
-- *Inline table*: a `foreach` whose header holds an array creation or collection expression (a
-  cast around one included) of at most `MaxInlineTableRows`, three, elements and no spread. A table
-  kept in a variable first is a collection under test and still reports.
+  `<=` against a constant and steps with `++`, such as `for (var i = 0; i < 3; i++)`, and whose
+  body never reads the counter. It repeats an action rather than iterating cases, so it is not a
+  loop to the rule. A body that reads the counter, such as `actual[i].Should().Be(expected[i])`,
+  walks cases and reports. A loop around a fixed-count loop still is one.
+- *Inline tables are cases*: a `foreach` over a table written in its header reports like any
+  other, however few rows it has, because the first failing row still hides the rest. Its rewrite
+  is `[InlineData]` rows.
 - *Deadline guard*: an assertion in a `while` or `do` whose subject, the `.Should()` receiver or
   a framework assert's arguments other than its message, reads a member in `ClockMembers`: `DateTime.Now` and `UtcNow`,
   `DateTimeOffset.Now` and `UtcNow`, `Stopwatch.Elapsed`, `ElapsedMilliseconds` and
@@ -248,6 +252,9 @@ is the one route left open: a method or type named by a string at run time has n
 analyzer can see, so `GetMethod("Sql")` or `Activator.CreateInstance` is a review matter. A helper extension
 that wraps `Sql` reports once, inside the helper, because that is where the SQL is written and where
 its waiver belongs; the migrations calling the helper stay silent.
+
+Test projects are skipped, as `TestProjectRecognition.cs` decides them. A `Sql` call there is a
+test double stubbing or verifying the builder, not a migration.
 
 How the scope is decided, and how to change it:
 
@@ -418,7 +425,9 @@ assertions type — the shape `TVRM0003` exists for. Every rule has both halves:
 shape it must flag, and the compliant rewrite plus the near-misses it must stay silent on.
 
 `verify-severities.sh` builds `tests/Consumer` — which has Central Package Management on and
-references neither analyzer package, the way a consuming repo would — three times:
+references neither analyzer package, the way a consuming repo would — three times. It is a test
+project, so `TVRM0010`, which skips test projects, reports in `tests/Consumer/Migrations/`, a
+sibling project it references:
 
 1. **baseline**, no injection → zero `FAA` diagnostics. Keeps the control honest.
 2. **injected** via `CustomAfterMicrosoftCommonProps` → every id in the script's `injected_ids`

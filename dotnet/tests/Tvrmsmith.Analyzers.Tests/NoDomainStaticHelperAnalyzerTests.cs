@@ -437,13 +437,39 @@ public class NoDomainStaticHelperAnalyzerTests
             """);
 
     [Fact]
-    public Task SilentOnAHelperWhoseFirstParameterIsAnEnumOfTheSameProject() =>
+    public Task ReportsAHelperReturningAResultOutsideAnErrorCatalog() =>
+        Run("""
+            public class Error { }
+            public class Result { }
+            public sealed class Result<T> : Result { }
+            public sealed class Order { }
+
+            public static class OrderRules
+            {
+                public static Result<Order> {|TVRM0013:Place|}(Order order, decimal total) => new();
+                public static Error {|TVRM0013:Validate|}(Order order) => new();
+            }
+            """);
+
+    [Fact]
+    public Task ReportsAHelperWhoseFirstParameterIsAnEnumOfTheSameProject() =>
         Run("""
             public enum Status { Open, Closed }
 
             public static class StatusRules
             {
-                public static bool IsTerminal(Status status, int attempts) => status == Status.Closed;
+                public static bool {|TVRM0013:IsTerminal|}(Status status, int attempts) => status == Status.Closed;
+            }
+            """);
+
+    [Fact]
+    public Task SilentOnAnExtensionMethodOnAnEnumOfTheSameProject() =>
+        Run("""
+            public enum Status { Open, Closed }
+
+            public static class StatusRules
+            {
+                public static bool IsTerminal(this Status status, int attempts) => status == Status.Closed;
             }
             """);
 
