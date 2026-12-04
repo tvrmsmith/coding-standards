@@ -26,10 +26,11 @@ namespace Tvrmsmith.Analyzers;
 /// an <c>[UnsafeAccessor]</c> to a field or a property setter.
 /// </para>
 /// <para>
-/// A fetched setter that is only compared with null, by a constant null pattern, <c>==</c>,
-/// <c>!=</c> or a <c>Should().BeNull()</c> statement, is a test that a property is read-only, so it
-/// is left alone. A write API taken as a delegate is reported where it is taken, since the
-/// arguments that could show it to be a read are not known there.
+/// A fetched setter that is only inspected writes nothing, so it is left alone: compared with
+/// null, by a constant null pattern, <c>==</c>, <c>!=</c> or a <c>Should().BeNull()</c> statement,
+/// the test that a property is read-only; or read for its metadata, such as <c>IsPublic</c>, by a
+/// member access or a property pattern. A write API taken as a delegate is reported where it is
+/// taken, since the arguments that could show it to be a read are not known there.
 /// </para>
 /// <para>
 /// Outside the concept by decision: <c>RuntimeHelpers.GetUninitializedObject</c> and non-public
@@ -114,9 +115,9 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
                 ? owner.Name + "." + method.Name
                 : null,
             "GetSetMethod" when InheritsFrom(method.ContainingType, symbols.PropertyInfo)
-                && !IsOnlyNullTested(invocation) => "PropertyInfo.GetSetMethod",
+                && !IsOnlyInspected(invocation, symbols) => "PropertyInfo.GetSetMethod",
             "GetMethod" when InheritsFrom(method.ContainingType, symbols.Type)
-                && MayNameASetter(invocation) && !IsOnlyNullTested(invocation) => "Type.GetMethod",
+                && MayNameASetter(invocation) && !IsOnlyInspected(invocation, symbols) => "Type.GetMethod",
             "InvokeMember" when InheritsFrom(method.ContainingType, symbols.Type)
                 && MayWriteAMember(invocation, symbols) => "Type.InvokeMember",
             "PopulateObjectMembers" when InheritsFrom(method.ContainingType, symbols.FormatterServices)
@@ -138,7 +139,7 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         var reference = (IPropertyReferenceOperation)context.Operation;
         if (reference.Property.Name == "SetMethod"
             && InheritsFrom(reference.Property.ContainingType, symbols.PropertyInfo)
-            && !IsOnlyNullTested(reference))
+            && !IsOnlyInspected(reference, symbols))
         {
             Report(context, reference, "PropertyInfo.SetMethod");
         }
@@ -344,12 +345,14 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             .Name;
 
     /// <summary>
-    /// Whether a fetched setter is only tested for null, by <c>is null</c>, <c>is not null</c>,
-    /// <c>== null</c>, <c>!= null</c> or a <c>Should().BeNull()</c> statement: the shape of a test
-    /// that a property has no setter, which writes nothing. Any form that keeps the setter, such
-    /// as <c>is { } setter</c> or <c>Should().Subject</c>, is not.
+    /// Whether a fetched setter is only inspected, which writes nothing: tested for null by
+    /// <c>is null</c>, <c>is not null</c>, <c>== null</c>, <c>!= null</c> or a
+    /// <c>Should().BeNull()</c> statement, the shape of a test that a property has no setter; or
+    /// read for its metadata (<see cref="ReadsMetadata"/>) through <c>.</c>, <c>?.</c> or a property
+    /// pattern that binds nothing. Any form that keeps the setter, such as <c>is { } setter</c> or
+    /// <c>Should().Subject</c>, is not.
     /// </summary>
-    private static bool IsOnlyNullTested(IOperation? fetch)
+    private static bool IsOnlyInspected(IOperation? fetch, ReflectionSymbols symbols)
     {
         if (fetch is null)
         {
@@ -366,19 +369,63 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
         return parent switch
         {
-            IIsPatternOperation test => IsNullPattern(test.Pattern),
+            IIsPatternOperation test => IsInspectingPattern(test.Pattern, symbols),
             IBinaryOperation binary => IsNullComparison(binary, child),
             IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Should" } should } =>
                 IsNullAssertionStatement(should),
+            IPropertyReferenceOperation read => ReadsMetadata(read.Property, read.Type, symbols),
+            IInvocationOperation call => ReadsMetadata(call.TargetMethod, call.Type, symbols),
+            IConditionalAccessOperation access when ReferenceEquals(access.Operation, child) =>
+                IsOnlyInspected(ConditionalInstance(access.WhenNotNull), symbols),
             _ => false,
         };
     }
 
-    private static bool IsNullPattern(IPatternOperation pattern) => pattern switch
+    private static bool IsInspectingPattern(IPatternOperation pattern, ReflectionSymbols symbols) => pattern switch
     {
         IConstantPatternOperation constant => IsNullConstant(constant.Value),
-        INegatedPatternOperation negated => IsNullPattern(negated.Pattern),
+        INegatedPatternOperation negated => IsInspectingPattern(negated.Pattern, symbols),
+        IRecursivePatternOperation recursive => recursive.DeclaredSymbol is null
+            && recursive.DeconstructionSubpatterns.IsEmpty
+            && recursive.PropertySubpatterns.All(subpattern => subpattern.Member is IPropertyReferenceOperation
+            {
+                Instance: IInstanceReferenceOperation,
+            } read && ReadsMetadata(read.Property, read.Type, symbols)),
         _ => false,
+    };
+
+    /// <summary>
+    /// Whether reading <paramref name="member"/> of a fetched setter only reads its metadata. A read
+    /// keeps the setter when it runs it, through <c>Invoke</c>, or yields what can: a method, a
+    /// delegate such as <c>CreateDelegate</c> returns, a method handle, or a value whose type is not
+    /// known here.
+    /// </summary>
+    private static bool ReadsMetadata(ISymbol member, ITypeSymbol? type, ReflectionSymbols symbols) =>
+        !(member.Name == "Invoke" && InheritsFrom(member.ContainingType, symbols.MethodBase))
+        && IsMetadata(type, symbols);
+
+    private static bool IsMetadata(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
+    {
+        IArrayTypeSymbol array => IsMetadata(array.ElementType, symbols),
+        INamedTypeSymbol { SpecialType: SpecialType.System_Object } => false,
+        INamedTypeSymbol named => !InheritsFrom(named, symbols.MethodBase)
+            && !InheritsFrom(named, symbols.Delegate)
+            && !SymbolEqualityComparer.Default.Equals(named, symbols.RuntimeMethodHandle),
+        _ => false,
+    };
+
+    /// <summary>
+    /// The placeholder for the value a <c>?.</c> tested, found by following the access chain on the
+    /// right of it back to where it starts, or null when the value is passed on as an argument.
+    /// </summary>
+    private static IOperation? ConditionalInstance(IOperation? operation) => operation switch
+    {
+        IConditionalAccessInstanceOperation instance => instance,
+        IConditionalAccessOperation inner => ConditionalInstance(inner.Operation),
+        IMemberReferenceOperation member => ConditionalInstance(member.Instance),
+        IInvocationOperation call => ConditionalInstance(call.Instance),
+        IConversionOperation conversion => ConditionalInstance(conversion.Operand),
+        _ => null,
     };
 
     private static bool IsNullAssertionStatement(IInvocationOperation should) =>
@@ -442,6 +489,9 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         public ReflectionSymbols(Compilation compilation)
         {
             PropertyInfo = compilation.GetTypeByMetadataName("System.Reflection.PropertyInfo");
+            MethodBase = compilation.GetTypeByMetadataName("System.Reflection.MethodBase");
+            Delegate = compilation.GetTypeByMetadataName("System.Delegate");
+            RuntimeMethodHandle = compilation.GetTypeByMetadataName("System.RuntimeMethodHandle");
             Type = compilation.GetTypeByMetadataName("System.Type");
             BindingFlags = compilation.GetTypeByMetadataName("System.Reflection.BindingFlags");
             FormatterServices = compilation.GetTypeByMetadataName("System.Runtime.Serialization.FormatterServices");
@@ -468,6 +518,12 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         }
 
         public INamedTypeSymbol? PropertyInfo { get; }
+
+        public INamedTypeSymbol? MethodBase { get; }
+
+        public INamedTypeSymbol? Delegate { get; }
+
+        public INamedTypeSymbol? RuntimeMethodHandle { get; }
 
         public INamedTypeSymbol? Type { get; }
 
