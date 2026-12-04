@@ -13,7 +13,8 @@ namespace Tvrmsmith.Analyzers;
 /// <para>
 /// The text is split into statements at each <c>;</c> outside a string, a quoted identifier, a
 /// dollar-quoted body and a comment, at each <c>GO</c>, and before a word that starts another
-/// statement, so text without <c>;</c> cannot hide an index behind a backfill. It is silent only
+/// statement (<c>COMMENT</c> only before <c>ON</c>), so text without <c>;</c> cannot hide an
+/// index behind a backfill. It is silent only
 /// when every statement is in <see cref="NoModelApiStatements"/> or is an expression or partial
 /// index. Anything else reports, whether the model can express it (an index, a check constraint, an extension, a column alter)
 /// or the classifier does not recognise it, as does text that is empty, ends inside a quote or
@@ -190,18 +191,22 @@ internal static class MigrationSqlStatements
 
     /// <summary>
     /// Whether the token at <paramref name="index"/> is a <see cref="StatementStarts"/> word that
-    /// starts a statement. After <c>GRANT</c>, <c>REVOKE</c> or a comma it names a privilege, and
-    /// <c>EXECUTE FUNCTION</c> or <c>EXECUTE PROCEDURE</c> is the action of a PostgreSQL trigger.
+    /// starts a statement. After <c>GRANT</c>, <c>REVOKE</c> or a comma it names a privilege,
+    /// <c>EXECUTE FUNCTION</c> or <c>EXECUTE PROCEDURE</c> is the action of a PostgreSQL trigger,
+    /// and <c>COMMENT</c> not followed by <c>ON</c> is a column a backfill or a view names.
     /// </summary>
     private static bool StartsStatement(IReadOnlyList<Token> tokens, int index)
     {
         var previous = tokens[index - 1];
+        var token = tokens[index];
         var namesPrivilege = previous.IsWord("GRANT") || previous.IsWord("REVOKE") || previous is { Kind: TokenKind.Symbol, Text: "," };
-        var triggerAction = tokens[index].IsWord("EXECUTE")
-            && index + 1 < tokens.Count
-            && (tokens[index + 1].IsWord("FUNCTION") || tokens[index + 1].IsWord("PROCEDURE"));
-        return StatementStarts.Any(tokens[index].IsWord) && !namesPrivilege && !triggerAction;
+        var triggerAction = token.IsWord("EXECUTE") && (NextIsWord(tokens, index, "FUNCTION") || NextIsWord(tokens, index, "PROCEDURE"));
+        var commentColumn = token.IsWord("COMMENT") && !NextIsWord(tokens, index, "ON");
+        return StatementStarts.Any(token.IsWord) && !namesPrivilege && !triggerAction && !commentColumn;
     }
+
+    private static bool NextIsWord(IReadOnlyList<Token> tokens, int index, string word) =>
+        index + 1 < tokens.Count && tokens[index + 1].IsWord(word);
 
     private static void AddIfAny(List<IReadOnlyList<Token>> statements, List<Token> statement)
     {

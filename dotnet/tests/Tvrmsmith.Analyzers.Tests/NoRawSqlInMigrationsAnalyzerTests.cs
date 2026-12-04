@@ -325,6 +325,9 @@ public class NoRawSqlInMigrationsAnalyzerTests
     [InlineData("CREATE VIEW OpenOrders AS SELECT Id FROM Orders\nGO\nGRANT SELECT ON OpenOrders TO reporting")]
     [InlineData("GRANT SELECT, CREATE, ALTER ON SCHEMA sales TO reporting\nREVOKE EXECUTE ON FUNCTION audit() FROM reporting")]
     [InlineData("CREATE TRIGGER audit AFTER INSERT OR UPDATE ON Orders FOR EACH ROW EXECUTE PROCEDURE audit()\nGRANT SELECT ON Orders TO reporting")]
+    [InlineData("UPDATE Orders SET Comment = NULL WHERE Comment = ''")]
+    [InlineData("INSERT INTO Notes (Comment) VALUES ('Placed')")]
+    [InlineData("CREATE VIEW OrderNotes AS SELECT Comment, Id FROM Orders")]
     public Task SilentOnStatementsWithNoModelApi(string sql) => RunSql(sql, reported: false);
 
     [Theory]
