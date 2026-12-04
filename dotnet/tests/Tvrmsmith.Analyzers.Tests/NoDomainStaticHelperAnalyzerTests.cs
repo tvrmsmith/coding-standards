@@ -411,10 +411,134 @@ public class NoDomainStaticHelperAnalyzerTests
             """);
 
     [Fact]
+    public Task SilentOnAnErrorCatalogReturningErrorAndResultTypes() =>
+        Run("""
+            public class Error { }
+            public sealed class NotFoundError : Error { }
+            public class Result { }
+            public sealed class Result<T> : Result { }
+
+            public static class OrderErrors
+            {
+                public static Error Missing(int id) => new();
+                public static NotFoundError NotFound(int id) => new();
+                public static Result Failed() => new();
+                public static Result<int> Rejected(int id) => new();
+            }
+            """);
+
+    [Fact]
+    public Task ReportsAnErrorCatalogMethodReturningAnythingElse() =>
+        Run("""
+            public static class OrderErrors
+            {
+                public static string {|TVRM0013:MissingMessage|}(int id) => "missing";
+            }
+            """);
+
+    [Fact]
+    public Task ReportsAHelperReturningAResultOutsideAnErrorCatalog() =>
+        Run("""
+            public class Error { }
+            public class Result { }
+            public sealed class Result<T> : Result { }
+            public sealed class Order { }
+
+            public static class OrderRules
+            {
+                public static Result<Order> {|TVRM0013:Place|}(Order order, decimal total) => new();
+                public static Error {|TVRM0013:Validate|}(Order order) => new();
+            }
+            """);
+
+    [Fact]
+    public Task ReportsAHelperWhoseFirstParameterIsAnEnumOfTheSameProject() =>
+        Run("""
+            public enum Status { Open, Closed }
+
+            public static class StatusRules
+            {
+                public static bool {|TVRM0013:IsTerminal|}(Status status, int attempts) => status == Status.Closed;
+            }
+            """);
+
+    [Fact]
+    public Task SilentOnAnExtensionMethodOnAnEnumOfTheSameProject() =>
+        Run("""
+            public enum Status { Open, Closed }
+
+            public static class StatusRules
+            {
+                public static bool IsTerminal(this Status status, int attempts) => status == Status.Closed;
+            }
+            """);
+
+    [Fact]
+    public Task ReportsAHelperWhoseFirstParameterIsAnEnumOfAnotherAssembly() =>
+        Run("""
+            public static class Calendar
+            {
+                public static bool {|TVRM0013:IsWeekend|}(System.DayOfWeek day) => day == System.DayOfWeek.Sunday;
+            }
+            """);
+
+    [Fact]
+    public Task ReportsAHelperTakingAnEnumOfTheSameProjectAfterItsFirstParameter() =>
+        Run("""
+            public enum Status { Open, Closed }
+
+            public static class StatusRules
+            {
+                public static bool {|TVRM0013:IsTerminal|}(int attempts, Status status) => status == Status.Closed;
+            }
+            """);
+
+    [Fact]
     public Task SilentOutsideADomainAssembly() => Run(SilentHelper, "Acme.Orders.Api");
+
+    [Theory]
+    [InlineData("Acme.Domain.Orders")]
+    [InlineData("Domain.Orders")]
+    public Task ReportsInAnAssemblyWithADomainSegmentBeforeTheLast(string assemblyName) =>
+        Run(Helper, assemblyName);
+
+    [Theory]
+    [InlineData("Acme.DomainModel")]
+    [InlineData("Acme.CoreDomain")]
+    public Task SilentInAnAssemblyWhereDomainIsOnlyPartOfASegment(string assemblyName) =>
+        Run(SilentHelper, assemblyName);
+
+    [Fact]
+    public Task SilentInATestAssemblyWithADomainSegmentBeforeTheLast() =>
+        Run(SilentHelper, "Acme.Domain.Orders.Tests");
+
+    [Fact]
+    public Task ReportsInADomainTestAssemblyWhenAConfiguredPatternIncludesIt() =>
+        Run(Helper, "Acme.Orders.Domain.Tests", @"\.Domain\.Tests$");
 
     [Fact]
     public Task SilentInADomainTestAssembly() => Run(SilentHelper, "Acme.Orders.Domain.Tests");
+
+    [Theory]
+    [InlineData("Acme.Domain.Test")]
+    [InlineData("Acme.Domain.Testing")]
+    [InlineData("Acme.Domain.IntegrationTest")]
+    [InlineData("Acme.Domain.IntegrationTests")]
+    [InlineData("Acme.Domain.TestHelpers")]
+    [InlineData("Acme.Domain.Test2")]
+    [InlineData("Acme.Test.Domain")]
+    public Task SilentInADomainAssemblyWithATestNamedSegment(string assemblyName) =>
+        Run(SilentHelper, assemblyName);
+
+    [Theory]
+    [InlineData("Acme.Domain.Testimonials")]
+    [InlineData("Acme.Domain.Contest")]
+    [InlineData("Acme.Domain.Latest")]
+    [InlineData("Acme.Domain.Testable")]
+    [InlineData("Acme.Domain.Tests2")]
+    [InlineData("Acme.Domain.tests")]
+    public Task ReportsInADomainAssemblyWhoseSegmentOnlyLooksTestNamed(string assemblyName) =>
+        Run(Helper, assemblyName);
 
     [Fact]
     public Task ReportsInAnAssemblyNamedDomain() => Run(Helper, "Domain");

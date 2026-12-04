@@ -304,9 +304,9 @@ internal static class Descriptors
         id: DiagnosticIds.NoAssertionInLoop,
         title: "Do not assert inside a loop",
         messageFormat:
-            "This assertion runs inside a loop, so the first failing case stops the test and hides "
-            + "the rest. Use a parameterised test with one case per row, or collect the results and "
-            + "assert once. An AssertionScope around the whole loop is exempt.",
+            "This loop asserts on every iteration, so the first failing case stops the test and "
+            + "hides the rest. Use a parameterised test with one case per row, or collect the "
+            + "results and assert once. An AssertionScope around the whole loop is exempt.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -314,9 +314,11 @@ internal static class Descriptors
             "An assertion in a for, foreach, while or do loop, or in a delegate passed to ForEach, "
             + "throws on the first failing case and never evaluates the others. A parameterised test "
             + "reports every case on its own row, and one assertion over the collected results, such "
-            + "as BeEquivalentTo or AllSatisfy, names every mismatch together. An AssertionScope "
-            + "that encloses the loop collects every failure, so it is exempt; one opened inside "
-            + "the loop body is not.",
+            + "as BeEquivalentTo or AllSatisfy, names every mismatch together. Each loop is reported "
+            + "once, with its assertions as additional locations. An AssertionScope that encloses "
+            + "the loop collects every failure, so it is exempt; one opened inside the loop body is "
+            + "not. A for loop with constant bounds whose body never reads its counter, and an "
+            + "assertion on the clock that guards a while or do poll's deadline, are exempt.",
         helpLinkUri: SkillReferences + "dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule",
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 
@@ -333,8 +335,9 @@ internal static class Descriptors
         description:
             "Static imperative helpers pull behaviour away from the type it belongs to, so domain "
             + "invariants end up enforced by whoever remembers to call the helper. Constants, static "
-            + "readonly fields and other static data, and classes holding only extension methods "
-            + "are exempt.",
+            + "readonly fields and other static data, classes holding only extension methods, "
+            + "and factories in an *Errors catalog that return an Error or Result type are exempt. A "
+            + "helper on an enum belongs in an extension method.",
         helpLinkUri: NoDomainStaticHelperDocs,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 }

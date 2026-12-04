@@ -82,7 +82,7 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0009` | `no-reflection-member-write` | any reflection-based write to a property or field, in a project recognised as a test project |
 | `TVRM0010` | `no-raw-sql-in-migrations` | raw SQL the EF model could express, handed to an EF Core migration: `MigrationBuilder.Sql`, an override or method group of it, or a hand-built `SqlOperation`; test projects skipped |
 | `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
-| `TVRM0012` | `no-assertion-in-loop` | an assertion in a test method that runs once per iteration of a loop, outside an `AssertionScope` around the loop |
+| `TVRM0012` | `no-assertion-in-loop` | a loop in a test method that asserts once per iteration, outside an `AssertionScope` around the loop, reported once per loop |
 | `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
@@ -135,17 +135,33 @@ alone, so a bundle later reassigned from a projection of the same shape still re
 **`TVRM0009` runs only in a test project, and `TestProjectRecognition.cs` alone decides what one
 is.** A compilation counts when it references a test framework (`xunit.core`, `xunit.v3.core`,
 `nunit.framework`, MSTest's `Microsoft.VisualStudio.TestPlatform.TestFramework` or `TUnit.Core`),
-or when a `.`-separated segment of its assembly name ends with `Test`, `Tests` or `Testing`, or
-starts with `Test` followed by an uppercase letter or a digit. The name half reaches the fixture
-and builder libraries that reference no framework; it is case-sensitive, so `Acme.Testimonials`,
-`Acme.Contest` and `Acme.Latest` stay out. Tightening the scope is an edit to that one file.
+whatever it is named, or when a `.`-separated segment of its assembly name ends with `Test`, `Tests`
+or `Testing`, or starts with `Test` followed by an uppercase letter or a digit. The name half keeps
+shared builder and support libraries such as `Acme.TestSupport` or `Acme.Testing`, which reference
+no framework, in scope, so a write the rule refuses in a test cannot move into a builder unwaived;
+a builder that really must set an infrastructure-assigned member takes a waiver. The name check is
+case-sensitive, so `Acme.Testimonials`, `Acme.Contest` and `Acme.Latest` stay out. Changing the scope is an edit to that one file. Within it, a
+fetched setter that is only inspected, tested for null or read for metadata such as
+`SetMethod.IsPublic`, writes nothing and stays silent; a read that runs the setter or hands it on,
+such as `Invoke`, `CreateDelegate`, `MethodHandle`, `MetadataToken`, `Name` (a by-name lookup
+finds the setter again) or a pattern that binds anything, still reports. A read that yields anything
+but a flag, a number, an enum or a `Type` is followed to where it is used: a reflection object such
+as `ReturnParameter`, whose `Member` leads back to the setter, a name, or an array or struct that
+may hold either, such as `Name.ToCharArray()`. It stays silent only when it ends in a flag, a
+number, an enum, a `Type`, a pattern that binds nothing, or a built-in `==` or `!=` such as
+`Name == "set_Id"` (a user-defined operator is handed the value and reports), and a call along the way that may copy the value into an argument,
+such as `Name.CopyTo(...)`, reports. So does a read that returns by reference, such as
+`Name.GetPinnableReference()`: the reference reaches the whole name, not one `char`.
 **`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
-A domain project is one whose assembly name matches a regex. The default, `(^|\.)Domain$`, lives
-only in `NoDomainStaticHelperAnalyzer.cs`; it matches `Domain` and any name ending in `.Domain`,
-and so leaves out `Acme.Domain.Tests`, where static test builders are legitimate. To widen or
-narrow it, a target repo sets `tvrmsmith_domain_assembly_pattern` in its own global config; the
-curated globalconfig deliberately does not restate the default, so there is one owner. A missing,
-blank or invalid value falls back to the default. The holder is judged on symbols, not syntax: a
+A domain project is one whose assembly name matches a regex. The default lives only in
+`NoDomainStaticHelperAnalyzer.cs`: the name needs a `.`-separated segment that is exactly
+`Domain`, matched by `(^|\.)Domain(\.|$)`, so `Domain`, `Acme.Domain` and `Acme.Domain.Orders`
+count and `Acme.DomainModel` does not. The default also leaves out any name
+`TestProjectRecognition.IsTestAssemblyName` accepts, such as `Acme.Domain.Tests`, where static
+test builders are legitimate. To widen or narrow it, a target repo sets
+`tvrmsmith_domain_assembly_pattern` in its own global config, and that pattern then decides alone,
+test names included; the curated globalconfig deliberately does not restate the default, so there
+is one owner. A missing, blank or invalid value falls back to the default. The holder is judged on symbols, not syntax: a
 `static` class, or any class, struct, record or interface with no instance member other than
 constructors and nested types, declared or inherited from a base type below `object`. So a
 sealed class with a private constructor cannot dodge it, and `Order : Entity` with a static
@@ -154,12 +170,16 @@ extension method is reported on its own name, with the type's name as a second l
 adding a helper or making a type public or static blocks the commit and editing an unrelated line
 of a legacy helper does not. Constants, `static readonly` fields and every other static field or
 property are exempt whatever their type, as are extension methods and static abstract or virtual
-interface members. To measure the whole backlog rather than the changed lines, build with
+interface members. A method of a class named `*Errors` that returns a type named `Error` or
+`Result`, of any arity and from any assembly, or a type deriving from one, is an error-catalog
+factory in the Result-pattern idiom and is exempt too. The catalog half matters: a helper
+elsewhere that returns a `Result` is still domain behaviour away from its type, and reports. A
+helper on an enum reports as well; its fix is to make it an extension method, which is exempt. To measure the whole backlog rather than the changed lines, build with
 `-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`. It carries the `NotConfigurable` tag, so a
 waiver is its only exception; see "Rules that cannot be switched off".
 
-**`TVRM0012` is decided by three lists, so measurement can move it with one edit.** The lists
-are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:
+**`TVRM0012` is decided by named lists and constants, so measurement can move it with one edit.**
+They sit at the top of `NoAssertionInLoopAnalyzer.cs`:
 
 - *Test method*: a method with an attribute that is, or derives from, `FactAttribute`,
   `TheoryAttribute`, `TestAttribute`, `TestCaseAttribute`, `TestCaseSourceAttribute` or
@@ -173,9 +193,30 @@ are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:
   `*Assert` type in `Xunit`, `NUnit.Framework`, `NUnit.Framework.Legacy` or
   `Microsoft.VisualStudio.TestTools.UnitTesting`, the libraries `FAA0002` to `FAA0004` recognise.
 
-The exemption is an `AssertionScope` that encloses every loop the assertion runs in. One opened
-inside the loop body throws at the end of the first failing iteration, so it hides the later cases
-just as a bare assertion does, and it still reports. The parts of a loop that run once, a `foreach`
+- *Fixed count*: a `for` whose one declared counter starts at a constant, is compared with `<` or
+  `<=` against a constant and steps with `++`, such as `for (var i = 0; i < 3; i++)`, and whose
+  body never reads the counter. It repeats an action rather than iterating cases, so it is not a
+  loop to the rule. A body that reads the counter, such as `actual[i].Should().Be(expected[i])`,
+  walks cases and reports. A loop around a fixed-count loop still is one.
+- *Inline tables are cases*: a `foreach` over a table written in its header reports like any
+  other, however few rows it has, because the first failing row still hides the rest. Its rewrite
+  is `[InlineData]` rows.
+- *Deadline guard*: an assertion in a `while` or `do` whose subject, the `.Should()` receiver or
+  a framework assert's arguments other than its message, reads a member in `ClockMembers`: `DateTime.Now` and `UtcNow`,
+  `DateTimeOffset.Now` and `UtcNow`, `Stopwatch.Elapsed`, `ElapsedMilliseconds` and
+  `ElapsedTicks`, `TimeProvider.GetUtcNow` and `GetLocalNow`. It checks the poll has not run out
+  of time, not a case, so it is not counted. Any other assertion in the same poll still reports,
+  and so does a clock check in a `for`, `foreach` or `ForEach`, which iterates cases.
+
+A loop is reported once, at its keyword (the method name for a `ForEach` call), with each
+assertion it repeats as an additional location, so a change that adds an assertion to an existing
+loop still touches the finding. An assertion belongs to the innermost loop it repeats in that no
+`AssertionScope` encloses, so nested loops that both assert report once each, and a local
+function called from two loops reports at both.
+
+The `AssertionScope` exemption is a scope that encloses every loop the assertion runs in. One
+opened inside the loop body throws at the end of the first failing iteration, so it hides the
+later cases just as a bare assertion does, and it still reports. The parts of a loop that run once, a `foreach`
 collection and a `for` initializer, are not inside it. A helper method that loops is not reported
 where it is declared, because it is not a test method, and neither is a lambda stored in a variable
 and called from a loop. `AllSatisfy` and xUnit's `Assert.All` collect every

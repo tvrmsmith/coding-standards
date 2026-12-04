@@ -29,13 +29,21 @@ namespace Tvrmsmith.Analyzers;
 /// helpers, and are exempt too.
 /// </para>
 /// <para>
+/// A factory in an error catalog that returns an error or result type
+/// (<see cref="IsErrorCatalogFactory"/>) is the Result-pattern idiom, not misplaced behaviour. The
+/// catalog half matters: a helper elsewhere that returns a <c>Result</c> is still domain behaviour
+/// away from its type. A helper on an enum is reported too; its fix is an extension method, which
+/// this rule already allows.
+/// </para>
+/// <para>
 /// C# 14 extension blocks surface as nested types of <see cref="TypeKind"/> <c>Extension</c>, whose
 /// static members do not report <see cref="IMethodSymbol.IsExtensionMethod"/>. The type-kind filter
 /// is what keeps them silent.
 /// </para>
 /// <para>
 /// A domain project is one whose assembly name matches the regex in
-/// <see cref="DomainAssemblyPatternKey"/>. The scope is decided there and nowhere else.
+/// <see cref="DomainAssemblyPatternKey"/>, or, when none is usable, one the default in
+/// <see cref="IsDefaultDomainAssembly"/> accepts. The scope is decided there and nowhere else.
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -47,16 +55,23 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <remarks>
     /// Read from the global options because being a domain project belongs to the compilation, not
-    /// to a file. A missing, blank or unparseable value falls back to
-    /// <see cref="DefaultDomainAssemblyPattern"/>: a blank pattern would match every assembly.
+    /// to a file. A configured pattern decides alone. A missing, blank or unparseable value falls
+    /// back to <see cref="IsDefaultDomainAssembly"/>: a blank pattern would match every assembly.
     /// </remarks>
     internal const string DomainAssemblyPatternKey = "tvrmsmith_domain_assembly_pattern";
 
     /// <summary>
-    /// An assembly named <c>Domain</c>, or ending in the dot-segment <c>.Domain</c>. Deliberately
-    /// misses <c>Acme.Domain.Tests</c>, where static test builders are legitimate.
+    /// An assembly name with a <c>.</c>-separated segment that is exactly <c>Domain</c>:
+    /// <c>Domain</c>, <c>Acme.Domain</c> and <c>Acme.Domain.Orders</c>, but not
+    /// <c>Acme.DomainModel</c>.
     /// </summary>
-    internal const string DefaultDomainAssemblyPattern = @"(^|\.)Domain$";
+    internal const string DefaultDomainAssemblyPattern = @"(^|\.)Domain(\.|$)";
+
+    private static readonly Regex DefaultDomainSegment = Build(DefaultDomainAssemblyPattern);
+
+    private const string ErrorCatalogSuffix = "Errors";
+
+    private static readonly ImmutableArray<string> ErrorOrResultTypeNames = ImmutableArray.Create("Error", "Result");
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
@@ -79,14 +94,23 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
     }
 
     private static bool IsDomainAssembly(string? assemblyName, AnalyzerConfigOptions options) =>
-        assemblyName is not null && ReadPattern(options).IsMatch(assemblyName);
+        assemblyName is not null
+        && (ReadConfiguredPattern(options) is { } configured
+            ? configured.IsMatch(assemblyName)
+            : IsDefaultDomainAssembly(assemblyName));
 
-    private static Regex ReadPattern(AnalyzerConfigOptions options) =>
-        options.TryGetValue(DomainAssemblyPatternKey, out var raw)
-        && !string.IsNullOrWhiteSpace(raw)
-        && TryBuild(raw) is { } configured
-            ? configured
-            : Build(DefaultDomainAssemblyPattern);
+    /// <summary>
+    /// Whether <paramref name="assemblyName"/> matches <see cref="DefaultDomainAssemblyPattern"/>
+    /// and has no segment <see cref="TestProjectRecognition.IsTestAssemblyName"/> calls a test
+    /// name, so <c>Acme.Domain.Tests</c>, where static test builders are legitimate, stays out.
+    /// </summary>
+    private static bool IsDefaultDomainAssembly(string assemblyName) =>
+        DefaultDomainSegment.IsMatch(assemblyName) && !TestProjectRecognition.IsTestAssemblyName(assemblyName);
+
+    private static Regex? ReadConfiguredPattern(AnalyzerConfigOptions options) =>
+        options.TryGetValue(DomainAssemblyPatternKey, out var raw) && !string.IsNullOrWhiteSpace(raw)
+            ? TryBuild(raw)
+            : null;
 
     private static Regex? TryBuild(string pattern)
     {
@@ -175,5 +199,30 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
         method.MethodKind == MethodKind.Ordinary
         && !method.IsExtensionMethod
         && !method.IsAbstract
-        && !method.IsVirtual;
+        && !method.IsVirtual
+        && !IsErrorCatalogFactory(method);
+
+    /// <summary>
+    /// Whether the method sits in a class named <c>*Errors</c> and returns a type named <c>Error</c>
+    /// or <c>Result</c>, of any arity and from any assembly, or a type deriving from one, such as
+    /// <c>Result&lt;T&gt;</c> or <c>NotFoundError : Error</c>.
+    /// </summary>
+    private static bool IsErrorCatalogFactory(IMethodSymbol method)
+    {
+        if (!method.ContainingType.Name.EndsWith(ErrorCatalogSuffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (var type = method.ReturnType; type is not null; type = type.BaseType)
+        {
+            if (ErrorOrResultTypeNames.Contains(type.Name))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
 }

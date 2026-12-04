@@ -176,6 +176,18 @@ A1 is the one guideline with no off-the-shelf rule in either language, so its Ty
 single custom rule in [`eslint-plugin-tvrmsmith`](../eslint-plugin-tvrmsmith). warn: it proposes a
 restructure, and the `toEqual` vs `toMatchObject` choice is the author's.
 
+The Roslyn analyzer `no-reflection-member-write` (`TVRM0009`) has a TypeScript half only in part,
+and no custom rule. C# needs reflection to get past a `private set` or an `init`; TypeScript's
+`readonly` and `private` exist only in the checker, so a test gets past them by escaping the type
+system at the write itself. The typed layer reports the common escapes: `(entity as any).id = 1`
+through `no-unsafe-type-assertion` and `no-unsafe-member-access`,
+`(entity as unknown as { id: number }).id = 1` through `no-unsafe-type-assertion`, and
+`entity['secret'] = 1` through `dot-notation`, whose dot form the checker then refuses.
+`Reflect.set`, `Object.assign`, `Object.defineProperty` and a described `@ts-expect-error` above
+the write are not reported. Telling those writes from the same calls on a plain object needs the
+target's declared type, which means a typed custom rule this preset has not written, so review
+carries that part.
+
 ### react — Testing Library + jest-dom (test files only)
 
 | Rule | Severity | Guideline |

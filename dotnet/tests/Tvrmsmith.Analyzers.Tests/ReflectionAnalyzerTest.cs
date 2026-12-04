@@ -12,9 +12,9 @@ namespace Tvrmsmith.Analyzers.Tests;
 /// every reflection API the rule binds to exists.
 /// </summary>
 /// <remarks>
-/// The harness names the compilation <c>TestProject</c>, which test-project recognition accepts
-/// by name, so <see cref="Fires"/> and <see cref="Silent"/> exercise the forms and
-/// <see cref="InAssembly"/> exercises recognition.
+/// Unless told otherwise, the compilation references xunit, which makes it a test project, so
+/// <see cref="Fires"/> and <see cref="Silent"/> exercise the forms and <see cref="InAssembly"/>
+/// exercises recognition.
 /// </remarks>
 internal static class ReflectionAnalyzerTest
 {
@@ -52,13 +52,8 @@ internal static class ReflectionAnalyzerTest
     public static Task InAssembly(
         string assemblyName, bool referencesXunit, string source, params DiagnosticResult[] expected)
     {
-        var test = new Test();
+        var test = new Test(referencesXunit);
         test.SolutionTransforms.Add((solution, projectId) => solution.WithProjectAssemblyName(projectId, assemblyName));
-        if (referencesXunit)
-        {
-            test.ReferenceAssemblies = test.ReferenceAssemblies.AddPackages([new PackageIdentity("xunit", XunitVersion)]);
-        }
-
         return Run(test, source, expected);
     }
 
@@ -82,6 +77,11 @@ internal static class ReflectionAnalyzerTest
 
     private sealed class Test : CSharpAnalyzerTest<NoReflectionMemberWriteAnalyzer, DefaultVerifier>
     {
-        public Test() => ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
+        public Test(bool referencesXunit = true)
+        {
+            ReferenceAssemblies = referencesXunit
+                ? ReferenceAssemblies.Net.Net80.AddPackages([new PackageIdentity("xunit", XunitVersion)])
+                : ReferenceAssemblies.Net.Net80;
+        }
     }
 }

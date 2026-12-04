@@ -139,7 +139,10 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
 9. `no-reflection-member-write`, Roslyn only (`TVRM0009`). Catches any reflection-based write to
    a property or field, such as `PropertyInfo.SetValue` on an entity's `Id`, in a project
    `dotnet/src/Tvrmsmith.Analyzers/TestProjectRecognition.cs` recognises as a test project. The
-   fix is to build the object through its real API or a test builder.
+   fix is to build the object through its real API or a test builder. TypeScript's typed layer
+   reports the type-system escapes that stand in for it there, and Go's `reflect` cannot write an
+   unexported field at all; `packages/eslint-config-tvrmsmith/README.md` and `go/README.md` record
+   both decisions.
 10. `no-raw-sql-in-migrations`, Roslyn only (`TVRM0010`). Reports raw SQL handed to an EF Core
     migration: a call to `MigrationBuilder.Sql` or an override of it, `Sql` as a method group, and
     a `SqlOperation` built by hand or given new `Sql` after it is built. It reports only SQL the EF model could express, or SQL it cannot
@@ -153,15 +156,17 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
     in the same assembly, or a record base tests its own subtypes. The behavior belongs on the base
     as a virtual or abstract member. Record outcome unions interpreted by their callers, interface
     probes and bases from other assemblies are out of scope; `dotnet/README.md` records why.
-12. `no-assertion-in-loop`, Roslyn only (`TVRM0012`). Catches an assertion that runs once per
-    iteration of a loop in a test method, because the first failing case stops the test and hides
-    the rest. The rewrite is a parameterised test with one case per row, or one assertion over the
-    collected results. An `AssertionScope` around the whole loop is exempt. `dotnet/README.md`
-    records how its scope is decided.
+12. `no-assertion-in-loop`, Roslyn only (`TVRM0012`). Catches a loop in a test method that
+    asserts once per iteration, because the first failing case stops the test and hides the rest,
+    and reports it once per loop. The rewrite is a parameterised test with one case per row, or one
+    assertion over the collected results. An `AssertionScope` around the whole loop, a fixed-count
+    `for` whose body never reads its counter, and a poll's deadline guard are exempt. `dotnet/README.md` records how its scope is decided.
 13. `no-domain-static-helper`, Roslyn only (`TVRM0013`). In a domain project, recognised by an
     assembly-name regex, reports each public static method that is not an extension method on a
     type with no instance state or behaviour of its own or inherited. Constants, `static readonly`
-    fields and other static data, and pure extension-method classes, are exempt.
+    fields and other static data, pure extension-method classes, and factories in an `*Errors`
+    catalog returning an `Error` or `Result` type are exempt. A helper on an enum belongs in an
+    extension method.
     `dotnet/README.md` covers how the scope is decided.
 
 Go needs three of the thirteen and no more. `testifylint` covers A2 and most of A5 on its own,
