@@ -152,7 +152,8 @@ public sealed class NoSubtypeBranchingAnalyzer : DiagnosticAnalyzer
     private static void Report(OperationAnalysisContext context, ITypeSymbol? tested, ITypeSymbol? subtype)
     {
         var enclosingType = context.ContainingSymbol as INamedTypeSymbol ?? context.ContainingSymbol.ContainingType;
-        if (!SubtypeTestScope.IsInScope(tested, subtype, enclosingType, context.Compilation.Assembly))
+        if (!SubtypeTestScope.IsInScope(tested, subtype, enclosingType, context.Compilation.Assembly)
+            || !ChangedFileScope.Reports(context.Options, context.Operation.Syntax.SyntaxTree))
         {
             return;
         }

@@ -22,6 +22,17 @@ public class NoDomainStaticHelperAnalyzerTests
         return test.RunAsync(CancellationToken.None);
     }
 
+    private static Task RunScoped(string source, bool fileChanged)
+    {
+        var config = "is_global = true\n"
+            + "build_property.TvrmsmithAnalyzersScopeToChanged = true\n"
+            + "tvrmsmith_scope_active = true\n"
+            + (fileChanged ? "\n[/0/Test0.cs]\ntvrmsmith_changed_file = true\n" : string.Empty);
+        var test = new Test(DomainAssembly, pattern: null) { TestCode = source };
+        test.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", config));
+        return test.RunAsync(CancellationToken.None);
+    }
+
     private static DiagnosticResult Expected(string name) =>
         new DiagnosticResult(DiagnosticIds.NoDomainStaticHelper, DiagnosticSeverity.Warning)
             .WithArguments(name);
@@ -426,6 +437,12 @@ public class NoDomainStaticHelperAnalyzerTests
     [InlineData("(")]
     public Task SilentOutsideTheDefaultPatternWhenTheConfiguredOneIsUnusable(string pattern) =>
         Run(SilentHelper, "Acme.Orders.Api", pattern);
+
+    [Fact]
+    public Task ReportsOnAChangedFileOfAScopedBuild() => RunScoped(Helper, fileChanged: true);
+
+    [Fact]
+    public Task SilentOnAnUnchangedFileOfAScopedBuild() => RunScoped(SilentHelper, fileChanged: false);
 
     private sealed class Test : CSharpAnalyzerTest<NoDomainStaticHelperAnalyzer, DefaultVerifier>
     {

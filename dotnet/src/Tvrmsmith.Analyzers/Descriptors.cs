@@ -224,7 +224,9 @@ internal static class Descriptors
     /// <summary>TVRM0009 <c>no-reflection-member-write</c>.</summary>
     /// <remarks>
     /// Like <see cref="NoComments"/>, the message is written for the coding agent that reads it,
-    /// so it names the fix and not only the violation.
+    /// so it names the fix and not only the violation. It is tagged
+    /// <see cref="WellKnownDiagnosticTags.NotConfigurable"/>, so a waiver is its only exception
+    /// and <see cref="ChangedFileScope"/> scopes it.
     /// </remarks>
     public static readonly DiagnosticDescriptor NoReflectionMemberWrite = new(
         id: DiagnosticIds.NoReflectionMemberWrite,
@@ -240,7 +242,8 @@ internal static class Descriptors
             + "own API cannot produce, so the test proves nothing about the objects the code "
             + "really creates. Build the object through its constructor, factory or a test "
             + "builder. An exception goes through the lint-changed waiver, not a suppression.",
-        helpLinkUri: TestBestPracticesSkill + "#never-write-members-through-reflection-custom-rule");
+        helpLinkUri: TestBestPracticesSkill + "#never-write-members-through-reflection-custom-rule",
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     /// <summary>TVRM0010 <c>no-raw-sql-in-migrations</c>.</summary>
     /// <remarks>
@@ -269,7 +272,8 @@ internal static class Descriptors
             + "type parameter constrained to one, wherever it is "
             + "written, generated code included. Projects that do not reference EF Core's "
             + "relational migrations are not analyzed.",
-        helpLinkUri: NoRawSqlInMigrationsDocs);
+        helpLinkUri: NoRawSqlInMigrationsDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     /// <summary>TVRM0011 <c>no-subtype-branching</c>.</summary>
     public static readonly DiagnosticDescriptor NoSubtypeBranching = new(
@@ -290,7 +294,8 @@ internal static class Descriptors
             + "and the base is a class that is not a record, or the test sits inside the hierarchy "
             + "itself. Record unions tested by their callers, interfaces, object, value types and "
             + "generated code are out of scope.",
-        helpLinkUri: NoSubtypeBranchingDocs);
+        helpLinkUri: NoSubtypeBranchingDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     /// <summary>TVRM0012 <c>no-assertion-in-loop</c>.</summary>
     public static readonly DiagnosticDescriptor NoAssertionInLoop = new(
@@ -310,7 +315,8 @@ internal static class Descriptors
             + "as BeEquivalentTo or AllSatisfy, names every mismatch together. An AssertionScope "
             + "that encloses the loop collects every failure, so it is exempt; one opened inside "
             + "the loop body is not.",
-        helpLinkUri: SkillReferences + "dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule");
+        helpLinkUri: SkillReferences + "dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule",
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     /// <summary>TVRM0013 <c>no-domain-static-helper</c>.</summary>
     public static readonly DiagnosticDescriptor NoDomainStaticHelper = new(
@@ -327,5 +333,6 @@ internal static class Descriptors
             + "invariants end up enforced by whoever remembers to call the helper. Constants, static "
             + "readonly fields and other static data, and classes holding only extension methods "
             + "are exempt.",
-        helpLinkUri: NoDomainStaticHelperDocs);
+        helpLinkUri: NoDomainStaticHelperDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
 }

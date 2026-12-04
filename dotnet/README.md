@@ -153,7 +153,8 @@ adding a helper or making a type public or static blocks the commit and editing 
 of a legacy helper does not. Constants, `static readonly` fields and every other static field or
 property are exempt whatever their type, as are extension methods and static abstract or virtual
 interface members. To measure the whole backlog rather than the changed lines, build with
-`-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`.
+`-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`. It carries the `NotConfigurable` tag, so a
+waiver is its only exception; see "Rules that cannot be switched off".
 
 **`TVRM0012` is decided by three lists, so measurement can move it with one edit.** The lists
 are the named sets at the top of `NoAssertionInLoopAnalyzer.cs`:
@@ -235,7 +236,9 @@ How the scope is decided, and how to change it:
 
 A legitimate use is waived like any other finding, one waiver per finding: `lint-changed` prints
 the command when the pre-commit hook blocks on it. Like every id here it is a warning, so a build
-never fails on it; the hook blocks when the reported span touches a line the commit changed.
+never fails on it; the hook blocks when the reported span touches a line the commit changed. It
+carries the `NotConfigurable` tag, so no severity entry, `#pragma` or `[SuppressMessage]` takes its
+place; see "Rules that cannot be switched off".
 
 ### `TVRM0011` no-subtype-branching
 
@@ -387,6 +390,9 @@ Three things about it are load-bearing and fail silently when wrong:
   exists for the same reason in reverse: one build of a large solution compiles dozens of
   projects and the script runs once per project.
 
+A rule that cannot be switched off ignores the `none` lines, so it is scoped through
+`ChangedFileScope` instead; see "Rules that cannot be switched off".
+
 The pre-commit hook (`harness/lint-changed.sh`'s C# branch) builds with scoping **off** on purpose. It
 is keyed on what is *staged* and this is keyed on the working tree; letting both filter would make
 the reported set their intersection, silently.
@@ -432,8 +438,11 @@ Injection must never fail a build that succeeded without it, and a repo that set
 `Tvrmsmith.Analyzers.Local.props` also sets:
 
 ```
-WarningsNotAsErrors += <every TVRM id>;<every FAA id>;<every enabled CA id>;AD0001;CS8032;CS8034;CS9057
+WarningsNotAsErrors += <every configurable TVRM id>;<every FAA id>;<every enabled CA id>;AD0001;CS8032;CS8034;CS9057
 ```
+
+A rule that cannot be switched off needs no entry: the same tag keeps `TreatWarningsAsErrors` from
+raising it.
 
 ### Three files, one list
 
@@ -448,7 +457,8 @@ drift:
    scoping and reports the whole standing backlog on every build.
 
 `generate-ca-severities.mjs` writes all three from one exclusion table. `--check` exits non-zero
-when they are stale.
+when they are stale. Rules that cannot be switched off are deliberately absent from all three; see
+below.
 
 `WarningsNotAsErrors` is an allowlist, not a switch — it becomes `csc /warnaserror-:<ids>`, so
 only the named ids are demoted. Everything the target already fails on keeps failing;
@@ -460,6 +470,52 @@ without the exemption a crash in our code becomes a broken build of someone else
 The exemption is set from an import that runs *before* the csproj body, so a project assigning
 `WarningsNotAsErrors` without `$(WarningsNotAsErrors)` in the value would silently drop it.
 `bootstrap dotnet` scans the target for that rather than trusting it.
+
+### Rules that cannot be switched off
+
+A blocking rule whose only exception is a `lint-changed` waiver (TVRM0009 and every rule after it)
+carries Roslyn's `WellKnownDiagnosticTags.NotConfigurable` tag. `DescriptorPolicyTests` fails any
+rule after TVRM0008 that leaves it off. TVRM0001 to TVRM0008 stay configurable, since target repos
+may already configure them.
+
+| Route | How it is closed |
+|---|---|
+| `.editorconfig` or `.globalconfig` severity, at any `global_level`, including a new file | the tag: Roslyn ignores the entry |
+| `NoWarn`, a rule set | the tag |
+| `#pragma warning disable` | the tag: no suppression is recorded |
+| `[SuppressMessage]`, member or assembly level, `GlobalSuppressions.cs` | `lint-changed` keeps an `inSource` suppressed result of a tagged rule |
+| `RunAnalyzers=false`, `RunAnalyzersDuringBuild=false` | the hook's diagnostics build passes both as global `true`, and `harness/diagnostics-pass.targets` fails that build when a project takes them back with `TreatAsLocalProperty` or sets `IsImplicitlyTriggeredBuild` |
+| `TreatWarningsAsErrors`, `WarningsNotAsErrors` | already harmless: the hook blocks on a warning |
+| removing the package reference | already harmless: the hook injects the DLL itself |
+| `<Analyzer Remove>` or `<EditorConfigFiles Remove>` of what the hook injected | `harness/diagnostics-pass.targets` fails the hook's diagnostics build |
+| assigning `CustomAfterMicrosoftCommonTargets`, which skips `harness/diagnostics-pass.targets`, in some frameworks or all | the targets file writes a proof beside each framework's report, and the hook refuses any framework the project declares, or a report names, without one |
+| `BannedSymbols.txt` | not a route: only RS0030 reads it, and no Tvrmsmith rule reads AdditionalFiles |
+
+What stays open is build logic aimed at the hook itself: a project's own target that writes the
+proof, or a condition on the hook's own properties that changes what its diagnostics build
+compiles, such as a `Compile Remove` of a changed file. A reviewer reads that as code written to
+get past the hook, not as a setting.
+
+When one of these rules reaches the hook, `lint-changed` says a waiver is the only way to ask for
+an exception before it prints the waive command.
+
+The tag also makes the rule ignore the `none` lines changed-files scoping writes, so the scope
+script marks the build and each changed file, and `ChangedFileScope.Reports` reads those marks
+through `TvrmsmithAnalyzersScopeToChanged`, a `CompilerVisibleProperty`. The hook passes that
+property as a global `false`, and `harness/diagnostics-pass.targets` fails that build when a
+project takes it back with `TreatAsLocalProperty`, so a mark written by hand silences nothing there.
+
+The descriptor stays a `Warning`, for the reasons on `Descriptors`: the tag also keeps
+`TreatWarningsAsErrors` from raising it, and `lint-changed` does the blocking.
+
+Adding such a rule:
+
+1. Pass `customTags: WellKnownDiagnosticTags.NotConfigurable` to its descriptor.
+2. Call `ChangedFileScope.Reports` before every `ReportDiagnostic`, and test that an unchanged file
+   of a scoped build stays silent.
+3. Leave its id out of `ours` in `generate-ca-severities.mjs`, so it is in none of the three files,
+   and name it in the globalconfig's comment on these rules.
+4. Keep it in `injected_ids` in `tests/verify-severities.sh`, which still proves delivery.
 
 ### IDE
 

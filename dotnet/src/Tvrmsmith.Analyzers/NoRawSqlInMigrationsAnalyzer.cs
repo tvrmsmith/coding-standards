@@ -71,7 +71,7 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
 
     private static void ReportIf(bool isRawSql, OperationAnalysisContext context)
     {
-        if (isRawSql)
+        if (isRawSql && ChangedFileScope.Reports(context.Options, context.Operation.Syntax.SyntaxTree))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.NoRawSqlInMigrations, context.Operation.Syntax.GetLocation()));
         }

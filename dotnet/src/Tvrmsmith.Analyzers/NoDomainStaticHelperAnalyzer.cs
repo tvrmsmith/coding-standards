@@ -122,7 +122,8 @@ public sealed class NoDomainStaticHelperAnalyzer : DiagnosticAnalyzer
     {
         var name = type.Name + "." + member.Name;
 
-        foreach (var location in member.Locations.Where(l => l.IsInSource))
+        foreach (var location in member.Locations.Where(
+            l => l.IsInSource && ChangedFileScope.Reports(context.Options, l.SourceTree!)))
         {
             var holderInSameTree = type.Locations.Where(l => l.SourceTree == location.SourceTree);
             context.ReportDiagnostic(

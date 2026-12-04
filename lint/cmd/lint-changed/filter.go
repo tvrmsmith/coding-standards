@@ -207,11 +207,15 @@ func (s survivor) waivePath() srcpath.Path {
 // across every language, so one line per finding and no second shape is what
 // makes that one regex possible. The waive command that would clear each one
 // goes to stderr instead, the stream everything that is not a finding
-// already lives on.
+// already lives on, preceded for an unconfigurable rule by the line saying a
+// waiver is its only exception.
 func reportKept(stdout, stderr io.Writer, bin string, kept []survivor) {
 	for _, s := range kept {
 		loc := firstLocation(s)
 		_, _ = fmt.Fprintf(stdout, "%s:%d:%d: %s: %s\n", loc.Path, loc.StartLine, loc.StartColumn, s.finding.Rule, flatten(s.finding.Message))
+		if s.finding.Unconfigurable {
+			_, _ = fmt.Fprintf(stderr, "%s cannot be switched off by #pragma, [SuppressMessage], .editorconfig, .globalconfig, NoWarn or a rule set. A waiver is the only way to ask for an exception:\n", s.finding.Rule)
+		}
 		_, _ = fmt.Fprintf(stderr, "%s waive --language %s%s --rule %s --reason \"<why>\"\n",
 			bin, s.finding.Language, pathFlag(s.waivePath()), s.finding.Rule)
 	}

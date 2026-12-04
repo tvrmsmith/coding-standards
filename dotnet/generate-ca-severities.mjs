@@ -34,7 +34,14 @@ const config = join(dotnetRoot, 'src/Tvrmsmith.Analyzers/config/Tvrmsmith.Analyz
 const props = join(dotnetRoot, 'src/Tvrmsmith.Analyzers/local/Tvrmsmith.Analyzers.Local.props')
 const scope = join(dotnetRoot, 'src/Tvrmsmith.Analyzers/local/tvrmsmith-scope-changed.sh')
 
-/** Ids this package owns, plus the four that exist only because we injected at all. */
+/**
+ * Ids this package owns, plus the four that exist only because we injected at all.
+ *
+ * A rule whose descriptor carries the NotConfigurable tag, TVRM0009 and every TVRM rule after it,
+ * is deliberately absent from all three files. Roslyn ignores a severity entry for it, so the
+ * scope list cannot scope it (ChangedFileScope does), and it never becomes an error under
+ * TreatWarningsAsErrors, so WarningsNotAsErrors has nothing to demote.
+ */
 const ours = [
   'TVRM0001',
   'TVRM0002',
@@ -44,11 +51,6 @@ const ours = [
   'TVRM0006',
   'TVRM0007',
   'TVRM0008',
-  'TVRM0009',
-  'TVRM0010',
-  'TVRM0011',
-  'TVRM0012',
-  'TVRM0013',
   'FAA0001',
   'FAA0002',
   'FAA0003',

@@ -22,6 +22,11 @@ type Finding struct {
 	Severity     string
 	IgnoresScope bool
 	Locations    []Location
+	// Unconfigurable is set by the SARIF parser when the rule's descriptor
+	// carries Roslyn's NotConfigurable tag. Such a rule is kept even when the
+	// target repo suppressed it in source, because a waiver is its only
+	// exception, and the report says so.
+	Unconfigurable bool
 	// Language is the waiver-log key for the linter that produced this
 	// finding. The parser stamps it, because the parser is the only thing
 	// that knows.

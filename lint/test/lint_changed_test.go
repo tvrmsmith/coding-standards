@@ -63,6 +63,34 @@ func TestWaiveCommandIsOnStderrNotStdout(t *testing.T) {
 	}
 }
 
+// 1a. A finding of a rule tagged NotConfigurable survives an in-source
+// suppression, stdout still carries only its porcelain line, and stderr says
+// a waiver is the only way to ask for an exception before the waive command.
+func TestSuppressedUnconfigurableFindingSaysWaiverIsTheRoute(t *testing.T) {
+	f := newFixture(t)
+	stageEdit(f, "Foo.cs")
+
+	doc := `{"version":"2.1.0","runs":[{
+		"tool":{"driver":{"rules":[{"id":"TVRM9001","properties":{"tags":["NotConfigurable"]}}]}},
+		"results":[{"ruleId":"TVRM9001","level":"warning","message":{"text":"no getter"},
+			"suppressions":[{"kind":"inSource"}],
+			"locations":[` + sarifLocCol("Foo.cs", 3, 3, 7) + `]}]}]}`
+	res := f.run(doc, filterArgs("--staged")...)
+
+	if res.exitCode != 2 {
+		t.Fatalf("exit code = %d, want 2\nstdout: %s\nstderr: %s", res.exitCode, res.stdout, res.stderr)
+	}
+	if want := "Foo.cs:3:7: TVRM9001: no getter\n"; res.stdout != want {
+		t.Fatalf("stdout = %q, want %q", res.stdout, want)
+	}
+	if !strings.Contains(res.stderr, "only way to ask for an exception") {
+		t.Fatalf("stderr does not say a waiver is the route: %s", res.stderr)
+	}
+	if !strings.Contains(res.stderr, "waive --language csharp --path Foo.cs --rule TVRM9001") {
+		t.Fatalf("stderr missing the waive command: %s", res.stderr)
+	}
+}
+
 // 1b. A finding on a touched line reports its column.
 func TestFindingOnTouchedLineReportsColumn(t *testing.T) {
 	f := newFixture(t)

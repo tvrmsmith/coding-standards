@@ -102,6 +102,7 @@ public sealed class NoAssertionInLoopAnalyzer : DiagnosticAnalyzer
     {
         var method = (MethodDeclarationSyntax)context.Node;
         if (method.AttributeLists.Count == 0
+            || !ChangedFileScope.Reports(context.Options, method.SyntaxTree)
             || !IsTestMethod(method, context.SemanticModel, context.CancellationToken))
         {
             return;

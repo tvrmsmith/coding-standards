@@ -46,9 +46,18 @@ ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCo
   "$dotnet_root/Directory.Build.props")"
 [ -n "$ef_version" ] || fail "could not read EntityFrameworkCoreVersion from Directory.Build.props"
 
+# The hook's diagnostics guard expects every DLL and globalconfig staged here to be injected, so
+# one an older layout left behind would refuse every commit. Staging has to clear it.
+mkdir -p "$artifacts"
+touch "$artifacts/Stale.Analyzers.dll" "$artifacts/Stale.globalconfig"
+
 echo "==> Building Tvrmsmith.Analyzers"
 dotnet build "$dotnet_root/src/Tvrmsmith.Analyzers/Tvrmsmith.Analyzers.csproj" \
   -c Release --nologo -v quiet
+
+for f in Stale.Analyzers.dll Stale.globalconfig; do
+  [ ! -e "$artifacts/$f" ] || fail "staging left $f in $artifacts; the hook's guard would refuse every commit"
+done
 
 for f in Tvrmsmith.Analyzers.dll AwesomeAssertions.Analyzers.dll \
          Tvrmsmith.Analyzers.globalconfig Tvrmsmith.Analyzers.Local.props \
@@ -319,6 +328,12 @@ printf '\n// touched\n' >> "$scoped/CustomRuleViolations.cs"
 one_changed="$(build_scoped)"
 grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
+# TVRM0009 and every rule after it ignore the config's severity lines, so each reports here only
+# if the script's changed-file mark reaches ChangedFileScope.
+for id in TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013; do
+  grep -q "warning $id" <<<"$one_changed" \
+    || fail "$id did not report on the modified file, so the scope script's mark never reached ChangedFileScope"
+done
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi

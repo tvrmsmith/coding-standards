@@ -44,7 +44,7 @@ dotnet_owns() {
 
 dotnet_lint() {
   local file proj member out build_status status=0 projects=()
-  local files=() prefix sarif sarifs=() found errorlog_props groups=$scratch/dotnet-owners
+  local files=() prefix sarifs=() found declared frameworks framework unguarded pass_targets pass_args groups=$scratch/dotnet-owners
   local sarif_dir=$scratch/dotnet-sarif adopted
 
   # Whether this repo is adopted is a question the props file already answers: it carries one
@@ -121,8 +121,10 @@ dotnet_lint() {
 
   # The SARIF report name is MSBuild's to build, not this branch's: it has to expand
   # $(TargetFramework) once per inner build, and it has to escape the comma before the version
-  # suffix. errorlog.props carries both and says why; all pass 2 passes in is the prefix.
-  errorlog_props=$harness/errorlog.props
+  # suffix. errorlog.props carries both and says why; all pass 2 passes in is the prefix. Pass 2
+  # imports it through diagnostics-pass.targets, which also refuses a project that undoes what
+  # this pass forces.
+  pass_targets=$harness/diagnostics-pass.targets
 
   for proj in ${projects[@]+"${projects[@]}"}; do
     # Two passes, and both are needed for different reasons.
@@ -168,12 +170,21 @@ dotnet_lint() {
     # one across its passes and again in the summary, and its console format carries no line span
     # and no related locations. SARIF carries all three, so the scoping below works off structure
     # instead of a regex over English.
+    #
+    # RunAnalyzers and RunAnalyzersDuringBuild are forced on because a project setting either to
+    # false would silence every analyzer, leaving no finding to block and none to waive. A project
+    # can still take a global property back with TreatAsLocalProperty, or remove the injected
+    # analyzers from its body; diagnostics-pass.targets fails the build on either, and that
+    # failure is reported below like any other. A project that skips that file by assigning
+    # CustomAfterMicrosoftCommonTargets is refused below, by the proof the file did not write.
     prefix=$sarif_dir/$(echo "$proj" | tr '/' '_')
+    pass_args=(-p:BuildProjectReferences=false
+      -p:TvrmsmithAnalyzersEnabled=true -p:TvrmsmithAnalyzersScopeToChanged=false
+      -p:RunAnalyzers=true -p:RunAnalyzersDuringBuild=true
+      -p:TvrmsmithSarifPrefix="$prefix" -v:m --nologo)
     out=$(CustomAfterMicrosoftCommonProps="$analyzer_props" \
-      CustomAfterMicrosoftCommonTargets="$errorlog_props" \
-      dotnet build "$proj" --no-incremental -p:BuildProjectReferences=false \
-        -p:TvrmsmithAnalyzersEnabled=true -p:TvrmsmithAnalyzersScopeToChanged=false \
-        -p:TvrmsmithSarifPrefix="$prefix" -v:m --nologo 2>&1 </dev/null)
+      CustomAfterMicrosoftCommonTargets="$pass_targets" \
+      dotnet build "$proj" --no-incremental "${pass_args[@]}" 2>&1 </dev/null)
     if [ $? -ne 0 ]; then
       status=1
       echo "=== $proj — the diagnostics pass failed after a clean build ===" >&2
@@ -181,21 +192,70 @@ dotnet_lint() {
       continue
     fi
 
+    # The frameworks the build just dispatched, read from the project as that build evaluated it:
+    # the same command and environment, so the same global properties, with -getProperty making
+    # it an evaluation alone. --no-incremental is left off because it is a target, Rebuild, and
+    # -getProperty runs any target it is given.
+    #
+    # The guard's own list cannot stand in for this. An inner build sees TargetFramework as a
+    # global, so a project that sets TargetFrameworks only when TargetFramework is empty hides
+    # every other framework from the guard, and a framework that also skips the guard and writes
+    # no report would leave nothing to say it was ever built.
+    #
+    # Only what reads as a framework name is kept, since anything else the CLI prints around the
+    # value would otherwise be demanded as a framework and refuse the commit. -getProperty arrived
+    # in MSBuild 17.8, the .NET 8 SDK; an older one fails here, and that refuses rather than skips
+    # like every other way this branch cannot do its job.
+    if ! declared=$(CustomAfterMicrosoftCommonProps="$analyzer_props" \
+      CustomAfterMicrosoftCommonTargets="$pass_targets" \
+      dotnet build "$proj" "${pass_args[@]}" -getProperty:TargetFrameworks 2>&1 </dev/null); then
+      status=1
+      echo "=== $proj: could not read the frameworks it builds, so the guard's proofs cannot be checked ===" >&2
+      grep -E ': error [A-Z]+[0-9]+' <<<"$declared" | sort -u >&2
+      echo "  Reading them needs the .NET 8 SDK or later." >&2
+      continue
+    fi
+
     # A clean build still writes a SARIF log with an empty results array, so no report at all
     # means ErrorLog never took effect — the SDK ignoring the property, the project overriding it,
     # a write that failed. Findings would go unchecked and the commit would pass unexamined, which
     # is the same failure the missing-go branch above refuses to pass off as a skip.
+    #
+    # A report is also only read beside the .guard proof diagnostics-pass.targets writes for the
+    # same framework. A project that assigns CustomAfterMicrosoftCommonTargets skips the guard, and
+    # can then write its own report from a build that ran no analyzers. Every framework the project
+    # declares, a report, a proof, or a proof's list of the project's frameworks names needs both.
+    frameworks=$(
+      tr ';' '\n' <<<"$declared" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -E '^[A-Za-z0-9._+-]+$'
+      for report in "$prefix".*.sarif "$prefix".*.guard; do
+        [ -e "$report" ] || continue
+        report=${report#"$prefix".}
+        echo "${report%.*}"
+      done
+      cat "$prefix".*.guard 2>/dev/null
+    )
     found=0
-    for sarif in "$prefix".*.sarif; do
-      [ -s "$sarif" ] || continue
-      sarifs+=("$sarif")
+    unguarded=()
+    while IFS= read -r framework; do
+      [ -n "$framework" ] || continue
       found=1
-    done
+      if [ -f "$prefix.$framework.guard" ] && [ -s "$prefix.$framework.sarif" ]; then
+        sarifs+=("$prefix.$framework.sarif")
+      else
+        unguarded+=("$framework")
+      fi
+    done < <(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<<"$frameworks" | sort -u)
     if [ $found -eq 0 ]; then
       status=1
       echo "=== $proj — the build wrote no SARIF report, so nothing could be checked ===" >&2
       echo "  Expected $prefix.<framework>.sarif from ErrorLog. Check that the project does not" >&2
-      echo "  set its own ErrorLog." >&2
+      echo "  set its own ErrorLog or CustomAfterMicrosoftCommonTargets. A waiver is the only way" >&2
+      echo "  to ask for an exception to a finding." >&2
+    elif [ ${#unguarded[@]} -gt 0 ]; then
+      status=1
+      echo "=== $proj: no report the hook's diagnostics guard vouched for came from ${unguarded[*]}, so nothing checked it ===" >&2
+      echo "  The project must not assign CustomAfterMicrosoftCommonTargets or its own ErrorLog. A" >&2
+      echo "  waiver is the only way to ask for an exception to a finding." >&2
     fi
   done
 
