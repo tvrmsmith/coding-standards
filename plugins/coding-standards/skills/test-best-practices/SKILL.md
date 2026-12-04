@@ -139,7 +139,9 @@ value) or a test builder instead.
 C# enforces this with `TVRM0009` in test projects. It covers every reflection write, not only
 `SetValue`: a setter fetched by reflection, `InvokeMember` with a write flag, expression-tree
 member assignments and setter calls, emitted field stores, `[UnsafeAccessor]` to a field or setter,
-and any of these APIs taken as a delegate. It blocks on changed lines through the pre-commit lint, and the only
+and any of these APIs taken as a delegate. Reading a setter's metadata, such as
+`SetMethod.IsPublic`, writes nothing and is not reported, and neither is a builder or support
+library that references no test framework. It blocks on changed lines through the pre-commit lint, and the only
 exception is a waiver through lint-changed.
 
 ---

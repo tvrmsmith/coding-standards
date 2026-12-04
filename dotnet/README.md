@@ -134,10 +134,21 @@ alone, so a bundle later reassigned from a projection of the same shape still re
 **`TVRM0009` runs only in a test project, and `TestProjectRecognition.cs` alone decides what one
 is.** A compilation counts when it references a test framework (`xunit.core`, `xunit.v3.core`,
 `nunit.framework`, MSTest's `Microsoft.VisualStudio.TestPlatform.TestFramework` or `TUnit.Core`),
-or when a `.`-separated segment of its assembly name ends with `Test`, `Tests` or `Testing`, or
-starts with `Test` followed by an uppercase letter or a digit. The name half reaches the fixture
-and builder libraries that reference no framework; it is case-sensitive, so `Acme.Testimonials`,
-`Acme.Contest` and `Acme.Latest` stay out. Tightening the scope is an edit to that one file.
+whatever it is named. Its name does not count, so a shared builder or support library such as
+`Acme.TestSupport` or `Acme.Testing`, which references no framework, is out of scope: it is the test
+builder the rule's message tells a test to use. One that does reference a framework is in scope,
+and its writes go through a waiver. Changing the scope is an edit to that one file. Within it, a
+fetched setter that is only inspected, tested for null or read for metadata such as
+`SetMethod.IsPublic`, writes nothing and stays silent; a read that runs the setter or hands it on,
+such as `Invoke`, `CreateDelegate`, `MethodHandle`, `MetadataToken`, `Name` (a by-name lookup
+finds the setter again) or a pattern that binds anything, still reports. A read that yields anything
+but a flag, a number, an enum or a `Type` is followed to where it is used: a reflection object such
+as `ReturnParameter`, whose `Member` leads back to the setter, a name, or an array or struct that
+may hold either, such as `Name.ToCharArray()`. It stays silent only when it ends in a flag, a
+number, an enum, a `Type`, a pattern that binds nothing, or a built-in `==` or `!=` such as
+`Name == "set_Id"` (a user-defined operator is handed the value and reports), and a call along the way that may copy the value into an argument,
+such as `Name.CopyTo(...)`, reports. So does a read that returns by reference, such as
+`Name.GetPinnableReference()`: the reference reaches the whole name, not one `char`.
 **`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
 A domain project is one whose assembly name matches a regex. The default lives only in
 `NoDomainStaticHelperAnalyzer.cs`: the name needs a `.`-separated segment that is exactly

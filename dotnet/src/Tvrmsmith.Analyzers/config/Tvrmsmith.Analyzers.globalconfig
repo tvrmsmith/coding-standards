@@ -117,8 +117,8 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # files. See "Rules that cannot be switched off" in dotnet/README.md.
 #
 # TVRM0009 no-reflection-member-write: any reflection-based write to a property or field. It only
-# fires in a compilation TestProjectRecognition accepts as a test project, a test framework
-# reference or a test-named assembly segment.
+# fires in a compilation TestProjectRecognition accepts as a test project: one that references a
+# test framework. Its name plays no part.
 #
 # TVRM0010 no-raw-sql-in-migrations: raw SQL handed to an EF Core migration, through
 # MigrationBuilder.Sql or a hand-built SqlOperation. A legitimate use, such as a row-level security

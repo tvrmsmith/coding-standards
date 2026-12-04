@@ -244,6 +244,18 @@ What is left of A4 in Go is covered by `testifylint`'s `require-error`, which is
 an error *was* checked but with `assert`, so the test continues into the value that error made
 meaningless.
 
+### `no-reflection-member-write` has no Go half
+
+`TVRM0009` reports a test that writes a property or field through reflection, which in C# is the
+way past a `private set` or an `init`. Go has nothing for a Go half to catch. `reflect` refuses to
+write an unexported field, even from inside its own package: `CanSet` is false and `SetInt` panics
+with "using value obtained using unexported field", so the test fails loudly. An exported field is
+already open to a plain assignment, so writing it through `reflect` gets past nothing. The one
+reflective route to an unexported field goes through `unsafe`, which `gosec`'s `G103` reports here,
+in tests too. A test in the field's own package can assign the field directly, but that is the
+language's access rule rather than reflection, and choosing between in-package and `_test` package
+tests is the house-style bet `testpackage` is off for.
+
 ## Severity, and what blocks
 
 In an adopted repo a finding here blocks the commit when it touches a line the change wrote

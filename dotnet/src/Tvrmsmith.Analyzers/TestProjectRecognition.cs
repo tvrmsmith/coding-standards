@@ -6,22 +6,27 @@ using Microsoft.CodeAnalysis;
 namespace Tvrmsmith.Analyzers;
 
 /// <summary>
-/// Decides whether a compilation is a test project, for the rules that apply only there.
+/// Decides whether a compilation is a test project, and whether an assembly name is a test name,
+/// for the rules that scope by either.
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is the one place test-project scope is decided, so tightening or widening it is an edit
-/// to this file alone. A compilation is a test project when either half holds.
+/// This is the one place both are decided, so tightening or widening either is an edit to this
+/// file alone.
 /// </para>
 /// <para>
-/// It references a test framework assembly in <see cref="FrameworkAssemblies"/>. That is what
-/// makes a project a test project in practice, whatever it is named.
+/// A compilation is a test project when it references a test framework assembly in
+/// <see cref="FrameworkAssemblies"/>, which is what lets it hold tests, whatever it is named. Its
+/// name does not count: the shared builder and support libraries tests lean on, such as
+/// <c>Acme.TestSupport</c> or <c>Acme.Testing</c>, reference no framework, and they are where a
+/// test-only rule sends the code it refuses in a test.
 /// </para>
 /// <para>
-/// Or its assembly name has a test-named segment (<see cref="IsTestAssemblyName"/>). That half
-/// catches the shared fixture and builder libraries tests lean on, which reference no framework.
-/// It is case-sensitive, and a segment that starts with <c>Test</c> needs an uppercase letter or
-/// a digit next, so <c>Testimonials</c>, <c>Contest</c> and <c>Latest</c> stay out.
+/// An assembly name is a test name when a <c>.</c>-separated segment is test-named
+/// (<see cref="IsTestAssemblyName"/>), which keeps test assemblies such as <c>Acme.Domain.Tests</c>
+/// out of a rule scoped by name. It is case-sensitive, and a segment that starts with <c>Test</c>
+/// needs an uppercase letter or a digit next, so <c>Testimonials</c>, <c>Contest</c> and
+/// <c>Latest</c> stay out.
 /// </para>
 /// </remarks>
 internal static class TestProjectRecognition
@@ -42,7 +47,8 @@ internal static class TestProjectRecognition
     private const string TestPrefix = "Test";
 
     internal static bool IsTestProject(Compilation compilation) =>
-        ReferencesTestFramework(compilation) || IsTestAssemblyName(compilation.AssemblyName);
+        compilation.ReferencedAssemblyNames.Any(reference =>
+            FrameworkAssemblies.Contains(reference.Name, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
     /// Whether any <c>.</c>-separated segment of <paramref name="assemblyName"/> ends with
@@ -51,10 +57,6 @@ internal static class TestProjectRecognition
     /// </summary>
     internal static bool IsTestAssemblyName(string? assemblyName) =>
         assemblyName is not null && assemblyName.Split('.').Any(IsTestSegment);
-
-    private static bool ReferencesTestFramework(Compilation compilation) =>
-        compilation.ReferencedAssemblyNames.Any(reference =>
-            FrameworkAssemblies.Contains(reference.Name, StringComparer.OrdinalIgnoreCase));
 
     private static bool IsTestSegment(string segment) =>
         TestSuffixes.Any(suffix => segment.EndsWith(suffix, StringComparison.Ordinal))

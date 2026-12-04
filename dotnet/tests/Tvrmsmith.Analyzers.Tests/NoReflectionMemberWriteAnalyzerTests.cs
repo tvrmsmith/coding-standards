@@ -70,6 +70,31 @@ public class NoReflectionMemberWriteAnalyzerTests
             """{|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Invoke(order, new object[] { 7 });""",
             "PropertyInfo.SetMethod");
 
+    [Theory]
+    [InlineData("""{|#0:typeof(Order).GetProperty("Id")!.SetMethod|}?.Invoke(order, new object[] { 7 });""")]
+    [InlineData("""var set = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.CreateDelegate<Action<Order, int>>();""")]
+    [InlineData("""var set = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.CreateDelegate(typeof(Action<Order, int>));""")]
+    [InlineData("""var pointer = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.MethodHandle.GetFunctionPointer();""")]
+    [InlineData("""var setter = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetBaseDefinition();""")]
+    [InlineData("""var isPublic = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|} is { IsPublic: true } setter;""")]
+    [InlineData("""((MethodInfo){|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.ReturnParameter.Member).Invoke(order, new object[] { 7 });""")]
+    [InlineData("""typeof(Order).Module.ResolveMethod({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.MetadataToken)!.Invoke(order, new object[] { 7 });""")]
+    [InlineData("""if ({|#0:typeof(Order).GetProperty("Id")!.SetMethod|} is { ReturnParameter.Member: MethodInfo setter }) setter.Invoke(order, new object[] { 7 });""")]
+    [InlineData("""var parameters = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetParameters();""")]
+    [InlineData("""typeof(Order).GetMethod({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name)!.Invoke(order, new object[] { 7 });""")]
+    [InlineData("""typeof(Order).InvokeMember({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.ReturnParameter.Member.Name, BindingFlags.InvokeMethod, null, order, new object[] { 7 });""")]
+    [InlineData("""var name = new string({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.ToCharArray());""")]
+    [InlineData("""var buffer = new char[6]; {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.CopyTo(0, buffer, 0, 6);""")]
+    [InlineData("""var buffer = new char[6]; var copied = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.TryCopyTo(buffer);""")]
+    [InlineData("""foreach (var rune in {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.EnumerateRunes()) { }""")]
+    [InlineData("""var parameters = new ParameterInfo[1]; {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetParameters().CopyTo(parameters, 0);""")]
+    [InlineData("""ref readonly char first = ref {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.GetPinnableReference();""")]
+    [InlineData("""var name = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}?.Name.AsSpan().ToString();""")]
+    [InlineData("""var name = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}?.Name;""")]
+    [InlineData("""var same = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}! == typeof(Order).GetMethod("Reset");""")]
+    public Task FiresOnAMemberOfTheSetterThatRunsOrHandsItOn(string body) =>
+        Fires(body, "PropertyInfo.SetMethod");
+
     [Fact]
     public Task FiresOnASetterCapturedByAPattern() =>
         Fires(
@@ -81,17 +106,11 @@ public class NoReflectionMemberWriteAnalyzerTests
             """,
             "PropertyInfo.SetMethod");
 
-    [Fact]
-    public Task FiresOnASetterTakenBackFromItsAssertion() =>
-        Verify.Fires(
-            """
-            public class OrderTests
-            {
-                public void Arrange(Order order) =>
-                    ((MethodInfo)({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}.Should().Subject!)).Invoke(order, new object[] { 7 });
-            }
-            """ + Assertions + Order,
-            Write("PropertyInfo.SetMethod"));
+    [Theory]
+    [InlineData("""((MethodInfo)({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}.Should().Subject!)).Invoke(order, new object[] { 7 });""")]
+    [InlineData("""var kept = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}?.Should().NotBeNull(); ((MethodInfo)kept!.Subject!).Invoke(order, new object[] { 7 });""")]
+    public Task FiresOnASetterTakenBackFromItsAssertion(string body) =>
+        Verify.Fires(InATest(body) + Assertions, Write("PropertyInfo.SetMethod"));
 
     [Fact]
     public Task FiresOnSetValueTakenAsADelegate() =>
@@ -428,6 +447,33 @@ public class NoReflectionMemberWriteAnalyzerTests
         }
         """;
 
+    /// <summary>The shape of a test that a property's setter is hidden, which writes nothing.</summary>
+    [Fact]
+    public Task SilentOnReadingTheMetadataOfAFetchedSetter() =>
+        Verify.Silent(
+            InATest(
+            """
+            var property = typeof(Order).GetProperty("Id")!;
+                    var isPublic = property.SetMethod!.IsPublic;
+                    var isPrivate = property.SetMethod?.IsPrivate == true;
+                    var isInternal = property.GetSetMethod(true)!.IsAssembly;
+                    var arity = typeof(Order).GetMethod("set_Id")!.GetParameters().Length;
+                    var returns = property.SetMethod?.ReturnParameter.ParameterType;
+                    var hidden = property.SetMethod is { IsPublic: false, IsStatic: false };
+                    var voidReturn = property.SetMethod is { ReturnParameter.ParameterType.Name: "Void" };
+                    var nameLength = property.SetMethod!.Name.Length;
+                    var named = property.SetMethod!.Name.StartsWith("set_", StringComparison.Ordinal);
+                    property.SetMethod?.IsPublic.Should().BeNull();
+                    property.SetMethod?.Should().NotBeNull();
+                    property.SetMethod?.Name.Should().NotBeNull();
+                    property.SetMethod?.ReturnParameter.Should().BeNull();
+                    property.SetMethod?.ReturnParameter?.Name.Should().NotBeNull();
+                    var isSetter = property.SetMethod!.Name == "set_Id";
+                    var isNotSetter = property.SetMethod?.Name != "set_Id";
+                    var matches = property.SetMethod!.Name is "set_Id";
+                    var sameParameter = property.SetMethod!.ReturnParameter == (object)property;
+            """) + Assertions);
+
     [Fact]
     public Task SilentOnFetchingAMethodThatIsNotASetter() =>
         Silent("""typeof(Order).GetMethod("Reset")!.Invoke(order, null);""");
@@ -518,20 +564,11 @@ public class NoReflectionMemberWriteAnalyzerTests
     public Task FiresInAProjectThatReferencesATestFrameworkWhateverItsName() =>
         Verify.InAssembly("Acme.Billing", referencesXunit: true, PropertyWrite, Write("PropertyInfo.SetValue"));
 
-    [Theory]
-    [InlineData("Acme.Billing.Tests")]
-    [InlineData("Acme.IntegrationTest")]
-    [InlineData("Acme.Testing")]
-    [InlineData("Acme.TestHelpers")]
-    [InlineData("Test")]
-    public Task FiresInAProjectWithATestNamedSegment(string assemblyName) =>
-        Verify.InAssembly(assemblyName, referencesXunit: false, PropertyWrite, Write("PropertyInfo.SetValue"));
-
-    [Theory]
-    [InlineData("Acme.Testimonials")]
-    [InlineData("Acme.Contest")]
-    [InlineData("Acme.Latest")]
-    [InlineData("Acme.tests")]
-    public Task SilentInAProjectWhoseNameOnlyLooksLikeATestName(string assemblyName) =>
-        Verify.InAssembly(assemblyName, referencesXunit: false, UnmarkedPropertyWrite);
+    /// <summary>
+    /// A builder or support library references no test framework, so it is not a test project
+    /// whatever it is named, and the builder the rule's message points to may write members.
+    /// </summary>
+    [Fact]
+    public Task SilentInALibraryWithATestNameThatReferencesNoTestFramework() =>
+        Verify.InAssembly("Acme.TestSupport", referencesXunit: false, UnmarkedPropertyWrite);
 }
