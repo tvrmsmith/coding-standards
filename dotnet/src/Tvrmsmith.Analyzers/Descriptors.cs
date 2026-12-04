@@ -331,8 +331,9 @@ internal static class Descriptors
         description:
             "Static imperative helpers pull behaviour away from the type it belongs to, so domain "
             + "invariants end up enforced by whoever remembers to call the helper. Constants, static "
-            + "readonly fields and other static data, and classes holding only extension methods "
-            + "are exempt.",
+            + "readonly fields and other static data, classes holding only extension methods, "
+            + "factories returning an Error or Result type, and helpers whose first parameter is an "
+            + "enum of the same project are exempt.",
         helpLinkUri: NoDomainStaticHelperDocs,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 }

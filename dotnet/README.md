@@ -139,12 +139,15 @@ starts with `Test` followed by an uppercase letter or a digit. The name half rea
 and builder libraries that reference no framework; it is case-sensitive, so `Acme.Testimonials`,
 `Acme.Contest` and `Acme.Latest` stay out. Tightening the scope is an edit to that one file.
 **`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
-A domain project is one whose assembly name matches a regex. The default, `(^|\.)Domain$`, lives
-only in `NoDomainStaticHelperAnalyzer.cs`; it matches `Domain` and any name ending in `.Domain`,
-and so leaves out `Acme.Domain.Tests`, where static test builders are legitimate. To widen or
-narrow it, a target repo sets `tvrmsmith_domain_assembly_pattern` in its own global config; the
-curated globalconfig deliberately does not restate the default, so there is one owner. A missing,
-blank or invalid value falls back to the default. The holder is judged on symbols, not syntax: a
+A domain project is one whose assembly name matches a regex. The default lives only in
+`NoDomainStaticHelperAnalyzer.cs`: the name needs a `.`-separated segment that is exactly
+`Domain`, matched by `(^|\.)Domain(\.|$)`, so `Domain`, `Acme.Domain` and `Acme.Domain.Orders`
+count and `Acme.DomainModel` does not. The default also leaves out any name
+`TestProjectRecognition.IsTestAssemblyName` accepts, such as `Acme.Domain.Tests`, where static
+test builders are legitimate. To widen or narrow it, a target repo sets
+`tvrmsmith_domain_assembly_pattern` in its own global config, and that pattern then decides alone,
+test names included; the curated globalconfig deliberately does not restate the default, so there
+is one owner. A missing, blank or invalid value falls back to the default. The holder is judged on symbols, not syntax: a
 `static` class, or any class, struct, record or interface with no instance member other than
 constructors and nested types, declared or inherited from a base type below `object`. So a
 sealed class with a private constructor cannot dodge it, and `Order : Entity` with a static
@@ -153,7 +156,11 @@ extension method is reported on its own name, with the type's name as a second l
 adding a helper or making a type public or static blocks the commit and editing an unrelated line
 of a legacy helper does not. Constants, `static readonly` fields and every other static field or
 property are exempt whatever their type, as are extension methods and static abstract or virtual
-interface members. To measure the whole backlog rather than the changed lines, build with
+interface members. Two method shapes are exempt as well. A method returning a type named `Error`
+or `Result`, of any arity and from any assembly, or a type deriving from one, is an error-catalog
+factory in the Result-pattern idiom. A method whose first parameter is an enum declared in the
+same project is how behaviour lives next to an enum, since a C# enum cannot carry methods; an
+enum from another assembly, or one in a later parameter, does not exempt it. To measure the whole backlog rather than the changed lines, build with
 `-p:TvrmsmithAnalyzersScopeToChanged=false` and count `TVRM0013`. It carries the `NotConfigurable` tag, so a
 waiver is its only exception; see "Rules that cannot be switched off".
 
