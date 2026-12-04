@@ -490,10 +490,27 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         _ => null,
     };
 
-    private static bool IsNullAssertionStatement(IInvocationOperation should) =>
-        should.Parent is IInvocationOperation { TargetMethod.Name: "BeNull" or "NotBeNull" } assertion
-        && ReferenceEquals(assertion.Instance, should)
-        && assertion.Parent is IExpressionStatementOperation;
+    /// <summary>
+    /// Whether <c>Should()</c> is asserted null or not null by a statement of its own. A <c>?.</c>
+    /// chain the assertion ends, such as <c>SetMethod?.Name.Should().NotBeNull()</c>, is that
+    /// statement when nothing uses the chain's value.
+    /// </summary>
+    private static bool IsNullAssertionStatement(IInvocationOperation should)
+    {
+        if (should.Parent is not IInvocationOperation { TargetMethod.Name: "BeNull" or "NotBeNull" } assertion
+            || !ReferenceEquals(assertion.Instance, should))
+        {
+            return false;
+        }
+
+        IOperation statement = assertion;
+        while (statement.Parent is IConditionalAccessOperation access && ReferenceEquals(access.WhenNotNull, statement))
+        {
+            statement = access;
+        }
+
+        return statement.Parent is IExpressionStatementOperation;
+    }
 
     /// <summary>
     /// Whether <c>==</c> or <c>!=</c> only tests its operand: against <c>null</c>, or through a

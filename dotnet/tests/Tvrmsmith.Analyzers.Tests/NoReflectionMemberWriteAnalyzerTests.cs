@@ -106,17 +106,11 @@ public class NoReflectionMemberWriteAnalyzerTests
             """,
             "PropertyInfo.SetMethod");
 
-    [Fact]
-    public Task FiresOnASetterTakenBackFromItsAssertion() =>
-        Verify.Fires(
-            """
-            public class OrderTests
-            {
-                public void Arrange(Order order) =>
-                    ((MethodInfo)({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}.Should().Subject!)).Invoke(order, new object[] { 7 });
-            }
-            """ + Assertions + Order,
-            Write("PropertyInfo.SetMethod"));
+    [Theory]
+    [InlineData("""((MethodInfo)({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}.Should().Subject!)).Invoke(order, new object[] { 7 });""")]
+    [InlineData("""var kept = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}?.Should().NotBeNull(); ((MethodInfo)kept!.Subject!).Invoke(order, new object[] { 7 });""")]
+    public Task FiresOnASetterTakenBackFromItsAssertion(string body) =>
+        Verify.Fires(InATest(body) + Assertions, Write("PropertyInfo.SetMethod"));
 
     [Fact]
     public Task FiresOnSetValueTakenAsADelegate() =>
@@ -470,6 +464,10 @@ public class NoReflectionMemberWriteAnalyzerTests
                     var nameLength = property.SetMethod!.Name.Length;
                     var named = property.SetMethod!.Name.StartsWith("set_", StringComparison.Ordinal);
                     property.SetMethod?.IsPublic.Should().BeNull();
+                    property.SetMethod?.Should().NotBeNull();
+                    property.SetMethod?.Name.Should().NotBeNull();
+                    property.SetMethod?.ReturnParameter.Should().BeNull();
+                    property.SetMethod?.ReturnParameter?.Name.Should().NotBeNull();
                     var isSetter = property.SetMethod!.Name == "set_Id";
                     var isNotSetter = property.SetMethod?.Name != "set_Id";
                     var matches = property.SetMethod!.Name is "set_Id";
