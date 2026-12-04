@@ -139,7 +139,10 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
 9. `no-reflection-member-write`, Roslyn only (`TVRM0009`). Catches any reflection-based write to
    a property or field, such as `PropertyInfo.SetValue` on an entity's `Id`, in a project
    `dotnet/src/Tvrmsmith.Analyzers/TestProjectRecognition.cs` recognises as a test project. The
-   fix is to build the object through its real API or a test builder.
+   fix is to build the object through its real API or a test builder. TypeScript's typed layer
+   reports the type-system escapes that stand in for it there, and Go's `reflect` cannot write an
+   unexported field at all; `packages/eslint-config-tvrmsmith/README.md` and `go/README.md` record
+   both decisions.
 10. `no-raw-sql-in-migrations`, Roslyn only (`TVRM0010`). Reports raw SQL handed to an EF Core
     migration: a call to `MigrationBuilder.Sql` or an override of it, `Sql` as a method group, and
     a `SqlOperation` built by hand. A legitimate use, such as a row-level security policy or a data
