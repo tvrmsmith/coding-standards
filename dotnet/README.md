@@ -413,7 +413,9 @@ assertions type — the shape `TVRM0003` exists for. Every rule has both halves:
 shape it must flag, and the compliant rewrite plus the near-misses it must stay silent on.
 
 `verify-severities.sh` builds `tests/Consumer` — which has Central Package Management on and
-references neither analyzer package, the way a consuming repo would — three times:
+references neither analyzer package, the way a consuming repo would — three times. It is a test
+project, so `TVRM0010`, which skips test projects, reports in `tests/Consumer/Migrations/`, a
+sibling project it references:
 
 1. **baseline**, no injection → zero `FAA` diagnostics. Keeps the control honest.
 2. **injected** via `CustomAfterMicrosoftCommonProps` → every id in the script's `injected_ids`

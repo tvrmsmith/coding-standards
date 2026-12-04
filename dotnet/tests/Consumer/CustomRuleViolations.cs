@@ -2,13 +2,13 @@ using System;
 using System.Reflection;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Consumer;
 
 /// <summary>
-/// One violation per custom rule. Unlike the FAA diagnostics, these ship as warnings already —
+/// One violation per custom rule but TVRM0010, which skips test projects and so reports in
+/// <c>Migrations/MigrationViolations.cs</c>. Unlike the FAA diagnostics, these ship as warnings already —
 /// what the verification proves here is delivery: that the analyzer DLL reaches the compiler
 /// through the bare-DLL path and through the nupkg, against a project that references neither.
 /// </summary>
@@ -135,13 +135,6 @@ public class CustomRuleViolations
 
         page.Number.Should().Be(2);
     }
-}
-
-// TVRM0010 no-raw-sql-in-migrations.
-public class AddAuditTrigger : Migration
-{
-    protected override void Up(MigrationBuilder migrationBuilder) =>
-        migrationBuilder.Sql("CREATE TRIGGER audit AFTER INSERT ON Orders BEGIN SELECT 1; END");
 }
 
 public sealed class Page
