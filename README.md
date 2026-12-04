@@ -142,8 +142,10 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
    fix is to build the object through its real API or a test builder.
 10. `no-raw-sql-in-migrations`, Roslyn only (`TVRM0010`). Reports raw SQL handed to an EF Core
     migration: a call to `MigrationBuilder.Sql` or an override of it, `Sql` as a method group, and
-    a `SqlOperation` built by hand. A legitimate use, such as a row-level security policy or a data
-    backfill, goes through a waiver.
+    a `SqlOperation` built by hand. It reports only SQL the EF model could express, or SQL it cannot
+    classify: statements with no EF API, such as functions, triggers, views, grants, data changes
+    and expression or partial indexes, stay silent, and test projects are skipped. A legitimate
+    use of what is left, such as a row-level security policy, goes through a waiver.
     [`dotnet/README.md`](dotnet/README.md#tvrm0010-no-raw-sql-in-migrations) says how its scope is
     decided. Neither TypeScript nor Go has EF Core, so there is no counterpart.
 11. `no-subtype-branching`, Roslyn only (`TVRM0011`). Catches code that branches on which subtype

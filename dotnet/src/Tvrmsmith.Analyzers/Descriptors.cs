@@ -258,8 +258,8 @@ internal static class Descriptors
             "Do not issue raw SQL from a migration. It escapes the EF Core model and the review a "
             + "model change gets. Make the change in the model and let the migration be generated "
             + "from it, or use a typed MigrationBuilder operation. If raw SQL is the only way, such "
-            + "as a row-level security policy or a data backfill, it needs a waiver a human "
-            + "approves. Calling Sql another way or building a SqlOperation by hand is reported too.",
+            + "as a row-level security policy, it needs a waiver a human approves. Calling Sql "
+            + "another way or building a SqlOperation by hand is reported too.",
         category: MigrationCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -270,8 +270,10 @@ internal static class Descriptors
             + "MigrationBuilder.Sql or an override of it, early or late bound, a reference to it as a "
             + "method group, and the construction of a SqlOperation, a type derived from one or a "
             + "type parameter constrained to one, wherever it is "
-            + "written, generated code included. Projects that do not reference EF Core's "
-            + "relational migrations are not analyzed.",
+            + "written, generated code included. When the SQL is a constant it is classified, and "
+            + "text holding only statements EF has no API for (functions, triggers, views, grants, "
+            + "data changes, expression and partial indexes) is not reported. Test projects and "
+            + "projects that do not reference EF Core's relational migrations are not analyzed.",
         helpLinkUri: NoRawSqlInMigrationsDocs,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 

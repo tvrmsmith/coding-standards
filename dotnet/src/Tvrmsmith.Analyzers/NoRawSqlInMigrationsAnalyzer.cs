@@ -22,6 +22,14 @@ namespace Tvrmsmith.Analyzers;
 /// by a string at run time has no symbol for an analyzer to see.
 /// </para>
 /// <para>
+/// Only SQL the EF model could express is reported. Where the source states the text as a
+/// constant, the <c>sql</c> argument of a <c>Sql</c> call or the <c>Sql</c> a <c>new SqlOperation</c>
+/// initializer sets, <see cref="MigrationSqlStatements"/> classifies it, and text holding only
+/// statements with no EF API stays silent. Every other form reports, because its text cannot be
+/// read. Test projects are skipped: a <c>Sql</c> call there stubs or verifies the builder, and runs
+/// no migration.
+/// </para>
+/// <para>
 /// The report lands where the SQL is written, not where a migration class is declared. A helper
 /// extension that wraps <c>Sql</c> reports once inside the helper, which is where its waiver
 /// belongs, and its callers stay silent.
@@ -47,43 +55,56 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
-            if (RawSqlEntryPoints.In(start.Compilation) is not { } entryPoints)
+            if (TestProjectRecognition.IsTestProject(start.Compilation)
+                || RawSqlEntryPoints.In(start.Compilation) is not { } entryPoints)
             {
                 return;
             }
 
             start.RegisterOperationAction(
-                operation => ReportIf(entryPoints.IsSqlMethod(((IInvocationOperation)operation.Operation).TargetMethod), operation),
+                operation =>
+                {
+                    var invocation = (IInvocationOperation)operation.Operation;
+                    ReportIf(entryPoints.IsSqlMethod(invocation.TargetMethod), RawSqlEntryPoints.StatedSql(invocation), operation);
+                },
                 OperationKind.Invocation);
             start.RegisterOperationAction(
-                operation => ReportIf(entryPoints.IsSqlMethod(((IMethodReferenceOperation)operation.Operation).Method), operation),
+                operation => ReportIf(entryPoints.IsSqlMethod(((IMethodReferenceOperation)operation.Operation).Method), statedSql: null, operation),
                 OperationKind.MethodReference);
             start.RegisterOperationAction(
-                operation => ReportIf(entryPoints.IsLateBoundSqlCall((IDynamicInvocationOperation)operation.Operation), operation),
+                operation => ReportIf(entryPoints.IsLateBoundSqlCall((IDynamicInvocationOperation)operation.Operation), statedSql: null, operation),
                 OperationKind.DynamicInvocation);
             start.RegisterOperationAction(
-                operation => ReportIf(entryPoints.IsSqlOperation(operation.Operation.Type), operation),
+                operation => ReportIf(entryPoints.IsSqlOperation(operation.Operation.Type), entryPoints.StatedSql(operation.Operation), operation),
                 OperationKind.ObjectCreation,
                 OperationKind.DynamicObjectCreation,
                 OperationKind.TypeParameterObjectCreation);
         });
     }
 
-    private static void ReportIf(bool isRawSql, OperationAnalysisContext context)
+    /// <summary>
+    /// Reports raw SQL unless <paramref name="statedSql"/>, the text when the source states it as
+    /// a constant, holds only statements with no EF API. Text it cannot read reports.
+    /// </summary>
+    private static void ReportIf(bool isRawSql, string? statedSql, OperationAnalysisContext context)
     {
-        if (isRawSql && ChangedFileScope.Reports(context.Options, context.Operation.Syntax.SyntaxTree))
+        if (isRawSql
+            && (statedSql is null || MigrationSqlStatements.ModelCouldExpress(statedSql))
+            && ChangedFileScope.Reports(context.Options, context.Operation.Syntax.SyntaxTree))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.NoRawSqlInMigrations, context.Operation.Syntax.GetLocation()));
         }
     }
 
     /// <summary>
-    /// The EF Core symbols that hand raw SQL to a migration. This is the rule's whole scope:
-    /// widening or narrowing what TVRM0010 reports is an edit here and nowhere else.
+    /// The EF Core symbols that hand raw SQL to a migration, and where each states its text. Which
+    /// symbols count is decided here; which statements count is decided in
+    /// <see cref="MigrationSqlStatements"/>.
     /// </summary>
     private sealed class RawSqlEntryPoints
     {
         private const string SqlMethodName = "Sql";
+        private const string SqlPropertyName = "Sql";
 
         private readonly INamedTypeSymbol _migrationBuilder;
         private readonly ImmutableArray<IMethodSymbol> _sqlMethods;
@@ -145,6 +166,30 @@ public sealed class NoRawSqlInMigrationsAnalyzer : DiagnosticAnalyzer
         /// parameter constrained to one of those.
         /// </summary>
         public bool IsSqlOperation(ITypeSymbol? type) => IsOrDerivesFrom(type, _sqlOperation);
+
+        /// <summary>
+        /// The constant text passed as the <c>sql</c> argument of a <c>Sql</c> call, or
+        /// <see langword="null"/> when it is not a constant.
+        /// </summary>
+        public static string? StatedSql(IInvocationOperation invocation) =>
+            ConstantString(invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 0)?.Value);
+
+        /// <summary>
+        /// The constant text the object initializer of a <c>new SqlOperation</c> assigns to
+        /// <c>Sql</c>, or <see langword="null"/>. A derived type can override <c>Sql</c> or set it
+        /// in a constructor, so only <c>SqlOperation</c> itself is read.
+        /// </summary>
+        public string? StatedSql(IOperation creation) =>
+            creation is IObjectCreationOperation { Initializer: { } initializer } objectCreation
+            && SymbolEqualityComparer.Default.Equals(objectCreation.Type, _sqlOperation)
+                ? ConstantString(initializer.Initializers
+                    .OfType<ISimpleAssignmentOperation>()
+                    .LastOrDefault(assignment => assignment.Target is IPropertyReferenceOperation { Property.Name: SqlPropertyName })
+                    ?.Value)
+                : null;
+
+        private static string? ConstantString(IOperation? value) =>
+            value?.ConstantValue is { HasValue: true, Value: string text } ? text : null;
 
         private static bool IsOrDerivesFrom(ITypeSymbol? type, INamedTypeSymbol target)
         {
