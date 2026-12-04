@@ -83,6 +83,11 @@ public class NoReflectionMemberWriteAnalyzerTests
     [InlineData("""var parameters = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetParameters();""")]
     [InlineData("""typeof(Order).GetMethod({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name)!.Invoke(order, new object[] { 7 });""")]
     [InlineData("""typeof(Order).InvokeMember({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.ReturnParameter.Member.Name, BindingFlags.InvokeMethod, null, order, new object[] { 7 });""")]
+    [InlineData("""var name = new string({|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.ToCharArray());""")]
+    [InlineData("""var buffer = new char[6]; {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.CopyTo(0, buffer, 0, 6);""")]
+    [InlineData("""var buffer = new char[6]; var copied = {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.TryCopyTo(buffer);""")]
+    [InlineData("""foreach (var rune in {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.Name.EnumerateRunes()) { }""")]
+    [InlineData("""var parameters = new ParameterInfo[1]; {|#0:typeof(Order).GetProperty("Id")!.SetMethod|}!.GetParameters().CopyTo(parameters, 0);""")]
     public Task FiresOnAMemberOfTheSetterThatRunsOrHandsItOn(string body) =>
         Fires(body, "PropertyInfo.SetMethod");
 
@@ -457,6 +462,8 @@ public class NoReflectionMemberWriteAnalyzerTests
                     var returns = property.SetMethod?.ReturnParameter.ParameterType;
                     var hidden = property.SetMethod is { IsPublic: false, IsStatic: false };
                     var voidReturn = property.SetMethod is { ReturnParameter.ParameterType.Name: "Void" };
+                    var nameLength = property.SetMethod!.Name.Length;
+                    var named = property.SetMethod!.Name.StartsWith("set_", StringComparison.Ordinal);
             """);
 
     [Fact]

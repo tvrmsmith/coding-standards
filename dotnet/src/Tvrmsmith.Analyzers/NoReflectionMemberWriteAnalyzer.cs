@@ -375,7 +375,8 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
             IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Should" } should } =>
                 IsNullAssertionStatement(should),
             IPropertyReferenceOperation read => IsInspectingRead(read, read.Property, read.Type, symbols),
-            IInvocationOperation call => IsInspectingRead(call, call.TargetMethod, call.Type, symbols),
+            IInvocationOperation call => !call.Arguments.Any(argument => MayReceiveAValue(argument, symbols))
+                && IsInspectingRead(call, call.TargetMethod, call.Type, symbols),
             IConditionalAccessOperation access when ReferenceEquals(access.Operation, child) =>
                 IsOnlyInspected(ConditionalInstance(access.WhenNotNull), symbols),
             _ => false,
@@ -406,14 +407,15 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         };
 
     /// <summary>
-    /// What reading <paramref name="member"/> of a fetched setter yields. A read keeps the setter
-    /// when it runs it, through <c>Invoke</c>, or yields what can: a method, a delegate such as
-    /// <c>CreateDelegate</c> returns, a method handle, a metadata token that
-    /// <c>Module.ResolveMethod</c> turns back into the method, or a value whose type is not known
-    /// here, which includes a name, since <c>GetMethod(name)</c> or <c>InvokeMember</c> finds the
-    /// setter by it. A flag, a count or a <see cref="System.Type"/> cannot lead back to it. Any other
-    /// reflection object, such as a <c>ParameterInfo</c> whose <c>Member</c> is the setter, is
-    /// followed to where it is used.
+    /// What reading <paramref name="member"/> of a fetched setter, or of a value followed from it,
+    /// yields. A read keeps the setter when it runs it, through <c>Invoke</c>, or yields what can: a
+    /// method, a delegate such as <c>CreateDelegate</c> returns, a method handle, a metadata token
+    /// that <c>Module.ResolveMethod</c> turns back into the method, or a value whose type is not
+    /// known here. Only a flag, a number, an enum or a <see cref="System.Type"/> ends the trail. Any
+    /// other value is followed to where it is used: a reflection object such as a
+    /// <c>ParameterInfo</c>, whose <c>Member</c> is the setter; a name, which <c>GetMethod(name)</c>
+    /// or <c>InvokeMember</c> turns back into the setter; and an array or a struct, which may hold
+    /// either, such as the <c>char[]</c> of <c>Name.ToCharArray()</c>.
     /// </summary>
     private static ReadResult Classify(ISymbol member, ITypeSymbol? type, ReflectionSymbols symbols)
     {
@@ -428,16 +430,36 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
     private static ReadResult ClassifyType(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
     {
-        IArrayTypeSymbol array => ClassifyType(array.ElementType, symbols),
+        IArrayTypeSymbol => ReadResult.Reflection,
         INamedTypeSymbol { SpecialType: SpecialType.System_Object } => ReadResult.Setter,
         INamedTypeSymbol named when SymbolEqualityComparer.Default.Equals(named, symbols.RuntimeMethodHandle)
             || InheritsFrom(named, symbols.MethodBase)
             || InheritsFrom(named, symbols.Delegate) => ReadResult.Setter,
-        INamedTypeSymbol named when named.IsValueType
-            || InheritsFrom(named, symbols.Type) => ReadResult.Metadata,
+        INamedTypeSymbol named when IsScalar(named) || InheritsFrom(named, symbols.Type) => ReadResult.Metadata,
         INamedTypeSymbol => ReadResult.Reflection,
         _ => ReadResult.Setter,
     };
+
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> holds nothing but itself: <c>void</c>, a
+    /// <c>bool</c>, a <c>char</c>, a number or an enum.
+    /// </summary>
+    private static bool IsScalar(INamedTypeSymbol type) =>
+        type.TypeKind == TypeKind.Enum
+        || (type.IsValueType && type.SpecialType != SpecialType.None && !type.IsGenericType);
+
+    /// <summary>
+    /// Whether a call on a value followed from a setter may copy that value into an argument, as
+    /// <c>Name.CopyTo(0, buffer, 0, n)</c> or <c>GetParameters().CopyTo(array, 0)</c> do: a
+    /// <c>ref</c> or <c>out</c> argument, or one that is neither a scalar, a <see cref="System.Type"/>
+    /// nor an immutable <c>string</c>. A <c>params</c> array the compiler builds is out of reach.
+    /// </summary>
+    private static bool MayReceiveAValue(IArgumentOperation argument, ReflectionSymbols symbols) =>
+        argument.ArgumentKind != ArgumentKind.ParamArray
+        && argument.Parameter is { } parameter
+        && (parameter.RefKind is RefKind.Ref or RefKind.Out
+            || (parameter.Type.SpecialType != SpecialType.System_String
+                && ClassifyType(parameter.Type, symbols) != ReadResult.Metadata));
 
     /// <summary>
     /// The placeholder for the value a <c>?.</c> tested, found by following the access chain on the

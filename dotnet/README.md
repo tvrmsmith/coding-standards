@@ -141,9 +141,12 @@ and its writes go through a waiver. Changing the scope is an edit to that one fi
 fetched setter that is only inspected, tested for null or read for metadata such as
 `SetMethod.IsPublic`, writes nothing and stays silent; a read that runs the setter or hands it on,
 such as `Invoke`, `CreateDelegate`, `MethodHandle`, `MetadataToken`, `Name` (a by-name lookup
-finds the setter again) or a pattern that binds anything, still reports. A read that yields another reflection object, such as `ReturnParameter`
-or `GetParameters()`, is followed, since its `Member` leads back to the setter: it stays silent
-only when it ends in a flag, a count or a `Type`.
+finds the setter again) or a pattern that binds anything, still reports. A read that yields anything
+but a flag, a number, an enum or a `Type` is followed to where it is used: a reflection object such
+as `ReturnParameter`, whose `Member` leads back to the setter, a name, or an array or struct that
+may hold either, such as `Name.ToCharArray()`. It stays silent only when it ends in a flag, a
+number, an enum or a `Type`, and a call along the way that may copy the value into an argument,
+such as `Name.CopyTo(...)`, reports.
 **`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
 A domain project is one whose assembly name matches a regex. The default, `(^|\.)Domain$`, lives
 only in `NoDomainStaticHelperAnalyzer.cs`; it matches `Domain` and any name ending in `.Domain`,
