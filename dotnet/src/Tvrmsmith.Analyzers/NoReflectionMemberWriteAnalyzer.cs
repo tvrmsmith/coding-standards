@@ -346,11 +346,12 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Whether a fetched setter is only inspected, which writes nothing: tested for null by
-    /// <c>is null</c>, <c>is not null</c>, <c>== null</c>, <c>!= null</c> or a
-    /// <c>Should().BeNull()</c> statement, the shape of a test that a property has no setter; or
-    /// read for its metadata (<see cref="ReadsMetadata"/>) through <c>.</c>, <c>?.</c> or a property
-    /// pattern that binds nothing. Any form that keeps the setter, such as <c>is { } setter</c> or
-    /// <c>Should().Subject</c>, is not.
+    /// <c>== null</c>, <c>!= null</c> or a <c>Should().BeNull()</c> statement, the shape of a test
+    /// that a property has no setter; matched by a pattern that binds nothing, such as
+    /// <c>is null</c> or <c>is { IsPublic: false }</c>; or read through <c>.</c> or <c>?.</c> for
+    /// metadata that cannot lead back to it (<see cref="Classify"/>). Any form that keeps the
+    /// setter, such as <c>is { } setter</c> or <c>Should().Subject</c>, is not. The same holds for
+    /// each value a read is followed to.
     /// </summary>
     private static bool IsOnlyInspected(IOperation? fetch, ReflectionSymbols symbols)
     {
@@ -369,49 +370,73 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
 
         return parent switch
         {
-            IIsPatternOperation test => IsInspectingPattern(test.Pattern, symbols),
+            IIsPatternOperation test => BindsNothing(test.Pattern),
             IBinaryOperation binary => IsNullComparison(binary, child),
             IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: "Should" } should } =>
                 IsNullAssertionStatement(should),
-            IPropertyReferenceOperation read => ReadsMetadata(read.Property, read.Type, symbols),
-            IInvocationOperation call => ReadsMetadata(call.TargetMethod, call.Type, symbols),
+            IPropertyReferenceOperation read => IsInspectingRead(read, read.Property, read.Type, symbols),
+            IInvocationOperation call => IsInspectingRead(call, call.TargetMethod, call.Type, symbols),
             IConditionalAccessOperation access when ReferenceEquals(access.Operation, child) =>
                 IsOnlyInspected(ConditionalInstance(access.WhenNotNull), symbols),
             _ => false,
         };
     }
 
-    private static bool IsInspectingPattern(IPatternOperation pattern, ReflectionSymbols symbols) => pattern switch
-    {
-        IConstantPatternOperation constant => IsNullConstant(constant.Value),
-        INegatedPatternOperation negated => IsInspectingPattern(negated.Pattern, symbols),
-        IRecursivePatternOperation recursive => recursive.DeclaredSymbol is null
-            && recursive.DeconstructionSubpatterns.IsEmpty
-            && recursive.PropertySubpatterns.All(subpattern => subpattern.Member is IPropertyReferenceOperation
-            {
-                Instance: IInstanceReferenceOperation,
-            } read && ReadsMetadata(read.Property, read.Type, symbols)),
-        _ => false,
-    };
+    /// <summary>
+    /// Whether a pattern only tests its value. A designation anywhere in it, or a deconstruction,
+    /// whose <c>Deconstruct</c> runs code of its own, hands a value on.
+    /// </summary>
+    private static bool BindsNothing(IPatternOperation pattern) =>
+        pattern.DescendantsAndSelf().All(operation => operation switch
+        {
+            IDeclarationPatternOperation declaration => declaration.DeclaredSymbol is null,
+            IRecursivePatternOperation recursive => recursive.DeclaredSymbol is null
+                && recursive.DeconstructionSubpatterns.IsEmpty,
+            IListPatternOperation list => list.DeclaredSymbol is null,
+            _ => true,
+        });
+
+    private static bool IsInspectingRead(
+        IOperation read, ISymbol member, ITypeSymbol? type, ReflectionSymbols symbols) =>
+        Classify(member, type, symbols) switch
+        {
+            ReadResult.Metadata => true,
+            ReadResult.Reflection => IsOnlyInspected(read, symbols),
+            _ => false,
+        };
 
     /// <summary>
-    /// Whether reading <paramref name="member"/> of a fetched setter only reads its metadata. A read
-    /// keeps the setter when it runs it, through <c>Invoke</c>, or yields what can: a method, a
-    /// delegate such as <c>CreateDelegate</c> returns, a method handle, or a value whose type is not
-    /// known here.
+    /// What reading <paramref name="member"/> of a fetched setter yields. A read keeps the setter
+    /// when it runs it, through <c>Invoke</c>, or yields what can: a method, a delegate such as
+    /// <c>CreateDelegate</c> returns, a method handle, a metadata token that
+    /// <c>Module.ResolveMethod</c> turns back into the method, or a value whose type is not known
+    /// here. A name, a flag or a <see cref="System.Type"/> cannot lead back to it. Any other
+    /// reflection object, such as a <c>ParameterInfo</c> whose <c>Member</c> is the setter, is
+    /// followed to where it is used.
     /// </summary>
-    private static bool ReadsMetadata(ISymbol member, ITypeSymbol? type, ReflectionSymbols symbols) =>
-        !(member.Name == "Invoke" && InheritsFrom(member.ContainingType, symbols.MethodBase))
-        && IsMetadata(type, symbols);
-
-    private static bool IsMetadata(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
+    private static ReadResult Classify(ISymbol member, ITypeSymbol? type, ReflectionSymbols symbols)
     {
-        IArrayTypeSymbol array => IsMetadata(array.ElementType, symbols),
-        INamedTypeSymbol { SpecialType: SpecialType.System_Object } => false,
-        INamedTypeSymbol named => !InheritsFrom(named, symbols.MethodBase)
-            && !InheritsFrom(named, symbols.Delegate)
-            && !SymbolEqualityComparer.Default.Equals(named, symbols.RuntimeMethodHandle),
-        _ => false,
+        if (member.Name is "MetadataToken"
+            || (member.Name == "Invoke" && InheritsFrom(member.ContainingType, symbols.MethodBase)))
+        {
+            return ReadResult.Setter;
+        }
+
+        return ClassifyType(type, symbols);
+    }
+
+    private static ReadResult ClassifyType(ITypeSymbol? type, ReflectionSymbols symbols) => type switch
+    {
+        IArrayTypeSymbol array => ClassifyType(array.ElementType, symbols),
+        INamedTypeSymbol { SpecialType: SpecialType.System_Object } => ReadResult.Setter,
+        INamedTypeSymbol named when SymbolEqualityComparer.Default.Equals(named, symbols.RuntimeMethodHandle)
+            || InheritsFrom(named, symbols.MethodBase)
+            || InheritsFrom(named, symbols.Delegate) => ReadResult.Setter,
+        INamedTypeSymbol named when named.IsValueType
+            || named.SpecialType == SpecialType.System_String
+            || InheritsFrom(named, symbols.Type) => ReadResult.Metadata,
+        INamedTypeSymbol => ReadResult.Reflection,
+        _ => ReadResult.Setter,
     };
 
     /// <summary>
@@ -477,6 +502,18 @@ public sealed class NoReflectionMemberWriteAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    private enum ReadResult
+    {
+        /// <summary>The setter, or a value that runs or recovers it.</summary>
+        Setter,
+
+        /// <summary>A value that cannot lead back to the setter.</summary>
+        Metadata,
+
+        /// <summary>A reflection object that may lead back to the setter, judged where it is used.</summary>
+        Reflection,
     }
 
     /// <summary>

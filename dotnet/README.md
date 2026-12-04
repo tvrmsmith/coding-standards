@@ -140,7 +140,10 @@ builder the rule's message tells a test to use. One that does reference a framew
 and its writes go through a waiver. Changing the scope is an edit to that one file. Within it, a
 fetched setter that is only inspected, tested for null or read for metadata such as
 `SetMethod.IsPublic`, writes nothing and stays silent; a read that runs the setter or hands it on,
-such as `Invoke`, `CreateDelegate`, `MethodHandle` or a pattern that binds it, still reports.
+such as `Invoke`, `CreateDelegate`, `MethodHandle`, `MetadataToken` or a pattern that binds
+anything, still reports. A read that yields another reflection object, such as `ReturnParameter`
+or `GetParameters()`, is followed, since its `Member` leads back to the setter: it stays silent
+only when it ends in a name, a flag, a count or a `Type`.
 **`TVRM0013` decides a domain project by assembly name, and a helper by what the type holds.**
 A domain project is one whose assembly name matches a regex. The default, `(^|\.)Domain$`, lives
 only in `NoDomainStaticHelperAnalyzer.cs`; it matches `Domain` and any name ending in `.Domain`,
