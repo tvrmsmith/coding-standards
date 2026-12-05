@@ -24,10 +24,15 @@ if ! command -v golangci-lint >/dev/null 2>&1; then
   exit 1
 fi
 
+built=bin/tvrmsmith-gcl
+
+# macOS caches a binary's code signature by inode and SIGKILLs a binary rewritten in place
+# (exit 137), so the old one is removed and the build writes a new file.
+rm -f "$built"
+
 echo "building golangci-lint $pinned with the personal plugin"
 golangci-lint custom
 
-built=bin/tvrmsmith-gcl
 [ -x "$built" ] || { echo "build: golangci-lint custom did not produce $built" >&2; exit 1; }
 
 # Prove the plugin is linked in rather than that the build exited zero: a plugin that failed to
