@@ -330,6 +330,61 @@ says nothing about any other rule. `go/test/cases_test.go` runs it over `fixture
 an enabled linter reports nothing. Either way a finding in these two modules never blocks on its
 own, because what is checked is that a rule *fired*, not that the code is clean.
 
+## What a run costs
+
+Measured on `github.com/cli/cli` at `70e261e` (1,135 Go files), 4 cores, Go 1.27.5, this binary
+and config, median of 2 or 3 runs. CPU is user plus system time for golangci and the `go list`
+it starts. "Cold" means an empty golangci cache with the Go build cache already warm.
+
+| Run | CPU, GOGC 100 | CPU, GOGC 200 | Peak memory, 100 to 200 |
+|---|---|---|---|
+| Hook shape: one edited package, warm cache | 3.0 s | 2.5 s | 240 to 270 MB |
+| One package, cold | 11.8 s | 9.8 s | 0.6 to 0.8 GB |
+| Whole repo, cold | 55.6 s | 46.4 s | 1.6 to 2.8 GB |
+| Whole repo, warm | 3.3 s | 2.8 s | 160 to 220 MB |
+
+`harness/linters/go.sh` runs the binary with `GOGC=200` unless the caller set `GOGC`. The findings
+were identical in every run; only the CPU and memory moved.
+
+Where the CPU goes, from a profile of a cold whole-repo run:
+
+| Share | What |
+|---|---|
+| 24% of analyzer time | `gosec`, over half of it the taint rules (`G701` to `G710`), which build a call graph |
+| 22% of process CPU | the garbage collector, which is what `GOGC` trades against memory |
+| 13% of analyzer time | staticcheck's IR build, shared by `staticcheck` and `unused` |
+| under 0.3% | the three `tvrmsmith-` analyzers together |
+
+So the cost is the off-the-shelf linters, not the personal rules, and the expensive ones are the
+ones this config exists for. Narrowing `gosec` or `staticcheck` to save CPU would be loosening a
+rule, which is not on the table.
+
+A warm run is cheap because golangci caches each package's findings by content. The cache is
+salted with the binary's plugin hash and the linter settings, so a run goes cold:
+
+- after `build.sh` rebuilds with any edit under `plugin/`, tests included, and after any edit to
+  `linters.settings`, in every repo the hook guards;
+- after the target's `go.mod` changes;
+- for an entry nothing has read in five days, which golangci trims;
+- partly, in a new worktree. golangci's own cache carries across checkouts, but the Go build
+  cache keys a module's compiled packages by directory, so the first run recompiles them: 5.7 s
+  instead of 1.1 s for one package, 74 s instead of 3.4 s for the whole repo.
+
+Tried and dropped:
+
+- **`GOFLAGS=-trimpath`** makes that compiled data shareable across worktrees, and a second
+  worktree's whole-repo run fell from 74 s to 3 s. But golangci's cached findings then came back
+  naming the *first* worktree's files, and `lint-changed` drops a finding whose file is not in the
+  change, so the gate would pass silently.
+- **`GOGC=off` with `GOMEMLIMIT=2GiB`** cut CPU by about a third, but every run grows to the limit
+  however small it is, and a repo whose live heap passes it makes the collector run almost
+  continuously.
+
+On a machine where the lint competes with other work, two knobs stay machine-local rather than in
+the preset: `GOMAXPROCS=2` in the environment caps how many cores one run takes at once (the same
+total CPU spread over longer: 4.8 s instead of 3.2 s wall for a cold package), and `nice` lowers
+its priority.
+
 ## Tests
 
 ```bash
