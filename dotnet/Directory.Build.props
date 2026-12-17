@@ -17,7 +17,7 @@
          green and regenerate config/Tvrmsmith.Sonar.globalconfig with
          generate-ca-severities.mjs, since a new Sonar release adds rules the Sonar config must
          mute. -->
-    <SonarAnalyzerCSharpVersion>10.37.0.15768</SonarAnalyzerCSharpVersion>
+    <SonarAnalyzerCSharpVersion>10.38.0.16364</SonarAnalyzerCSharpVersion>
 
     <!-- AwesomeAssertions is the assumed baseline, which is why the analyzer pairing is
          AwesomeAssertions.Analyzers and not FluentAssertions.Analyzers. It is the Apache-2.0
