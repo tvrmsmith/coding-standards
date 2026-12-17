@@ -1,0 +1,96 @@
+# Keeps the lint layers' dependencies current: one weekly pull request per ecosystem for minor
+# and patch updates, and one pull request per major, because a major in a lint dependency can add,
+# rename or retire rules and deserves its own review. CI is the proof for each one.
+#
+# golangci-lint itself is not here and cannot be: its version is the hard pin in
+# go/.custom-gcl.yml, which Dependabot does not read. .github/workflows/golangci-pin.yml watches
+# that pin and files an issue when it falls behind.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    # pnpm, read from each package's own lockfile. Left out: experiments/guidance-ab has no
+    # dependencies, and packages/eslint-config-tvrmsmith/test/fixture-package is a test fixture.
+    directories:
+      - /harness
+      - /packages/eslint-config-tvrmsmith
+      - /packages/eslint-plugin-tvrmsmith
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: nuget
+    # No solution file, so each project directory is listed. Versions held as properties in
+    # dotnet/Directory.Build.props are updated there, and tests/Consumer's
+    # Directory.Packages.props moves with them in the same pull request.
+    directories:
+      - /dotnet/src/Tvrmsmith.Analyzers
+      - /dotnet/tests/Tvrmsmith.Analyzers.Tests
+      - /dotnet/tests/Tvrmsmith.MetricGate.CSharp.Tests
+      - /dotnet/tests/Consumer
+      - /dotnet/tests/Consumer/Migrations
+      - /dotnet/tools/MeasureA5
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      # The analyzer references the oldest Roslyn it supports, never the newest: that version is
+      # the floor a consumer's SDK has to clear to load the package. The tests and MeasureA5
+      # track the same floor. See Tvrmsmith.Analyzers.csproj.
+      - dependency-name: Microsoft.CodeAnalysis.CSharp
+      - dependency-name: Microsoft.CodeAnalysis.CSharp.Workspaces
+      - dependency-name: Microsoft.CodeAnalysis.Analyzers
+    groups:
+      # Each of these two needs a config regenerated or reread alongside the bump (see
+      # dotnet/Directory.Build.props), so each gets its own pull request rather than holding up
+      # the rest.
+      sonar:
+        patterns: [SonarAnalyzer.CSharp]
+        update-types: [minor, patch]
+      awesomeassertions-analyzers:
+        patterns: [AwesomeAssertions.Analyzers]
+        update-types: [minor, patch]
+      nuget:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: nuget
+    # The metric-gate tool is not an analyzer, so it has no Roslyn floor and stays current. It is
+    # its own entry because an ignore list applies to every directory in an entry.
+    directory: /dotnet/src/Tvrmsmith.MetricGate.CSharp
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      nuget-metric-gate:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    # Left out: go/plugin, whose golang.org/x/tools and plugin-module-register are linked into
+    # golangci-lint's own process and move with the go/.custom-gcl.yml pin, not on their own;
+    # and go/test/smoke, which has no dependencies.
+    directories:
+      - /
+      - /go/test
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      gomod:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    # An action's major is its normal release line, so majors are grouped here too.
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      github-actions:
+        patterns: ["*"]
