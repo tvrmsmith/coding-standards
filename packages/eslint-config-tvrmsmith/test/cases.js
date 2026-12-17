@@ -72,6 +72,11 @@ declare const app: { use: (m: unknown) => void }
 interface Item { id: number }
 `
 
+/** A Playwright spec. `@playwright/test` is not installed; untyped linting leaves it unresolved. */
+const E2E_PREAMBLE = `
+import { test, expect } from '@playwright/test'
+`
+
 /**
  * The typed half of the suite gets its own preambles, and the reason is not tidiness.
  *
@@ -104,10 +109,14 @@ declare const service: Service
 `
 
 /**
+ * `compliantScope: 'e2e'` lints the compliant sample as a Playwright spec under `e2e/`, and the
+ * violating sample under `scope` as usual.
+ *
  * @type {{
  *   rule: string,
  *   selector?: { selector: string, message: string },
  *   scope: 'test' | 'source',
+ *   compliantScope?: 'e2e',
  *   violating: string,
  *   compliant: string,
  * }[]}
@@ -425,6 +434,13 @@ it('b', () => { expect(total).toBe(2) })`,
     violating: `it('a', () => { const { getByRole } = render(<App />); getByRole('button') })`,
     compliant: `it('a', () => { render(<App />); screen.getByRole('button') })`,
   },
+  {
+    rule: 'testing-library/prefer-screen-queries',
+    scope: 'test',
+    compliantScope: 'e2e',
+    violating: `it('a', () => { render(<App />).getByRole('button') })`,
+    compliant: `test('opens settings', async ({ page }) => { await page.getByRole('button', { name: 'Settings' }).click() })`,
+  },
 
   // ---- D2 ----
   {
@@ -623,6 +639,13 @@ afterEach(() => { cleanup() })`,
     scope: 'test',
     violating: `it('a', () => { expect(el.getAttribute('type')).toBe('text') })`,
     compliant: `it('a', () => { expect(el).toHaveAttribute('type', 'text') })`,
+  },
+  {
+    rule: 'jest-dom/prefer-to-have-attribute',
+    scope: 'test',
+    compliantScope: 'e2e',
+    violating: `it('a', () => { expect(el.getAttribute('type')).toBe('text') })`,
+    compliant: `test('a', async () => { const el = { getAttribute: (n: string) => n }; expect(el.getAttribute('type')).toBe('text') })`,
   },
   {
     rule: 'jest-dom/prefer-to-have-class',
@@ -3158,4 +3181,5 @@ export const preambles = {
   source: SOURCE_PREAMBLE,
   typedTest: TYPED_TEST_PREAMBLE,
   typedSource: TYPED_SOURCE_PREAMBLE,
+  e2e: E2E_PREAMBLE,
 }

@@ -6,7 +6,7 @@ import noEffect from 'eslint-plugin-react-you-might-not-need-an-effect'
 import sonarjs from 'eslint-plugin-sonarjs'
 import testingLibrary from 'eslint-plugin-testing-library'
 
-import { sourceFiles, testFiles } from './globs.js'
+import { e2eFiles, sourceFiles, testFiles } from './globs.js'
 
 /**
  * React/RTL slice. A non-React package should not load this — spread `base` alone there.
@@ -17,17 +17,24 @@ import { sourceFiles, testFiles } from './globs.js'
  *   A2, "assertions communicate meaning" (D5, the jest-dom matchers).
  * - **source** — `coding-standards/react.md`, "You might not need an Effect" (F1–F8, F10, F11).
  *
- * Runner-agnostic: `eslint-plugin-testing-library` and `eslint-plugin-jest-dom` key off
- * `@testing-library/*` imports and `expect(...)` calls, not off vitest or jest.
+ * Runner-agnostic: `eslint-plugin-testing-library` and `eslint-plugin-jest-dom` key off call
+ * shapes such as `getByRole(...)` and `expect(...)`, not off vitest or jest, and not off
+ * `@testing-library/*` imports either: with no `testing-library/utils-module` setting the plugin
+ * reports in every file it is given, and jest-dom has no import check at all.
  *
  * Severity convention throughout: **error** for mechanical shapes with one right answer,
  * **warn** where the guideline admits a legitimate exception or the fix is a judgment call.
  */
 
-/** D1–D8, D10, D11 + A2/D5 — Testing Library and jest-dom, test files only. */
+/**
+ * D1–D8, D10, D11 + A2/D5: Testing Library and jest-dom, test files only, not end-to-end specs.
+ * A Playwright spec is also `*.spec.ts`, but `page.getByRole(...)` has the shape of a
+ * render-result query and Playwright has no `screen`, so e2e specs are excluded by path.
+ */
 const reactTests = {
   name: 'tvrmsmith/react/testing-library',
   files: testFiles,
+  ignores: e2eFiles,
   plugins: {
     'testing-library': testingLibrary,
     'jest-dom': jestDom,

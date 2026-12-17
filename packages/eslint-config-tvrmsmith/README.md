@@ -51,7 +51,12 @@ it names registers the plugins itself.
 
 A repo of any size tends to have several vitest majors and jest side by side, React Native included.
 Nothing here depends on which. `eslint-plugin-testing-library` and `eslint-plugin-jest-dom` key off
-`@testing-library/*` imports and `expect(...)` calls.
+call shapes such as `getByRole(...)` and `expect(...)`, not off imports.
+
+End-to-end specs get neither plugin: anything under an `e2e/` directory, or named `*.e2e.*`.
+Playwright's `page.getByRole(...)` has the shape of a render-result query and Playwright has no
+`screen`, so the Testing Library rules would flag every spec. A Playwright spec named `*.spec.ts`
+outside `e2e/` still gets them; move it under `e2e/` or name it `*.e2e.spec.ts`.
 
 `eslint-plugin-jest` is registered too, and its name is the misleading part: **it is not a bet on
 jest.** The A2/A5 rules enabled from it decide syntactically, through the plugin's `parseJestFnCall`,
@@ -218,6 +223,11 @@ carries that part.
 `render-result-naming-convention` and `no-test-id-queries` are warn because both describe a
 preference with a real exception: testId is a legitimate last resort when nothing accessible
 identifies the node.
+
+The slice leaves out e2e specs (see [No test runner is assumed](#no-test-runner-is-assumed)) by
+path, through `ignores`. Scoping it by import instead, with the
+plugin's `testing-library/utils-module` setting, would silence component tests that import
+`render` from a local test-utils wrapper, and `eslint-plugin-jest-dom` has no import mode at all.
 
 ### react — effects (all source files)
 

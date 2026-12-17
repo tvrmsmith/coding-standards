@@ -56,8 +56,13 @@ const typedEslint = new ESLint({
   overrideConfig: [typedPackageOwnConfig, ...preset, ...typed],
 })
 
-const filePathFor = (scope) =>
-  join(fixturePackage, scope === 'test' ? 'src/sample.test.tsx' : 'src/Sample.tsx')
+const fixtureFiles = {
+  test: 'src/sample.test.tsx',
+  source: 'src/Sample.tsx',
+  e2e: 'e2e/sample.spec.ts',
+}
+
+const filePathFor = (scope) => join(fixturePackage, fixtureFiles[scope])
 
 async function reportsOn(code, scope, wantsTypes = false) {
   const preamble = preambles[wantsTypes ? (scope === 'test' ? 'typedTest' : 'typedSource') : scope]
@@ -80,7 +85,10 @@ const matcherFor = ({ rule, selector }) =>
     ? (report) => report.rule === rule && report.text === selector.message
     : (report) => report.rule === rule
 
-const describeCase = ({ rule, selector }) => (selector ? `${rule} (${selector.selector})` : rule)
+const describeCase = ({ rule, selector, compliantScope }) => {
+  const label = selector ? `${rule} (${selector.selector})` : rule
+  return compliantScope ? `${label} (compliant as ${compliantScope} spec)` : label
+}
 
 /**
  * Every rule the preset enables, flattened from the slices themselves.
@@ -128,7 +136,7 @@ describe('every enabled rule has a fixture case', () => {
 
 describe('each rule fires on a violation and stays quiet on compliant code', () => {
   for (const testCase of cases) {
-    const { rule, scope, violating, compliant } = testCase
+    const { rule, scope, compliantScope = scope, violating, compliant } = testCase
     const matches = matcherFor(testCase)
     const label = describeCase(testCase)
     const typedCase = needsTypes(rule)
@@ -142,7 +150,7 @@ describe('each rule fires on a violation and stays quiet on compliant code', () 
     })
 
     test(`${label} stays quiet`, async () => {
-      const reports = await reportsOn(compliant, scope, typedCase)
+      const reports = await reportsOn(compliant, compliantScope, typedCase)
       assert.ok(
         !reports.some(matches),
         `${label} fired on the compliant sample; all reports: ${reports.map((r) => r.rule).join(', ')}`,
@@ -158,6 +166,30 @@ describe('slice scoping', () => {
       'source',
     )
     assert.ok(!fired.some((r) => r?.startsWith('testing-library/')))
+  })
+
+  test('Testing Library and jest-dom rules do not apply to e2e specs', async () => {
+    const playwrightSpec = `
+import { test, expect } from '@playwright/test'
+test('settings', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByTestId('save').click()
+  const el = { getAttribute: (n: string) => n }
+  expect(el.getAttribute('type')).toBe('text')
+})
+`
+    const rtlOrJestDomRulesOn = async (path) => {
+      const [result] = await eslint.lintText(playwrightSpec, { filePath: join(fixturePackage, path) })
+      return result.messages
+        .map((m) => m.ruleId ?? '')
+        .filter((r) => r.startsWith('testing-library/') || r.startsWith('jest-dom/'))
+    }
+
+    assert.deepEqual(await rtlOrJestDomRulesOn('e2e/settings.spec.ts'), [])
+    assert.deepEqual(await rtlOrJestDomRulesOn('tests/settings.e2e.spec.ts'), [])
+    const onComponentTest = await rtlOrJestDomRulesOn('src/sample.test.tsx')
+    assert.ok(onComponentTest.some((r) => r.startsWith('testing-library/')), onComponentTest.join(', '))
+    assert.ok(onComponentTest.some((r) => r.startsWith('jest-dom/')), onComponentTest.join(', '))
   })
 
   test('base is React-free', () => {
