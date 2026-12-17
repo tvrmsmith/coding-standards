@@ -13,7 +13,7 @@ The Claude Code plugin loader ignores this directory.
 ```
 .custom-gcl.yml                      # the pinned golangci-lint version and the plugin source
 golangci.yml                         # the curated config, passed to the target with --config
-build.sh                             # builds bin/tvrmsmith-gcl, then proves the plugin is in it
+build.sh                             # builds bin/tvrmsmith-gcl with the go-tools override, then proves both are in it
 plugin/
   go.mod
   plugin.go                          # one register.Plugin call per rule
@@ -50,6 +50,29 @@ Nothing in an ordinary run notices when that pin ages, so
 [`.github/workflows/golangci-pin.yml`](../.github/workflows/golangci-pin.yml) compares it against
 the latest release once a week and files an issue when it is behind. It runs on its own schedule
 rather than inside CI because an upstream release is not a reason for a pull request to go red.
+
+### The go-tools override
+
+staticcheck's `unused` analyzer, in every release up to v0.8.2, calls `objectpath.For` once per
+object, and each call walks the whole package scope, so its cost grows with the square of package
+size. A generated package of 20,000 types (60,000 declarations) took 386 s of `unused` alone on
+v0.8.1 and 2.4 s on dominikh/go-tools `fa9ae6d`, which fixes it and is in no release yet.
+
+`golangci-lint custom` has no setting to override a dependency of golangci-lint, and a `replace`
+in `plugin/go.mod` is ignored because the plugin is a dependency, not the main module. So
+`build.sh` puts a throwaway `go` shim first on `PATH` for the `custom` call. When `custom` runs
+`go mod tidy` in the module it generates, the shim first adds
+`replace honnef.co/go/tools => <fa9ae6d pseudo-version>`. After the build, `build.sh` checks
+`go version -m` for that replacement and fails if it is missing, because a binary built without it
+works and is only slow.
+
+The override goes once a staticcheck release contains `fa9ae6d` and the version pinned in
+`.custom-gcl.yml` requires that release. `golangci-pin.yml` does not know about the override, and
+the workflow is left alone. Instead, the shim refuses to build when the pin requires a staticcheck
+release other than the ones known to lack the fix (`v0.8.1`, `v0.8.2`), so raising the pin is the
+moment someone has to look. That refusal also stops the replace from silently moving staticcheck
+back to an older commit than the one golangci-lint asks for. A comment above `version:` in
+`.custom-gcl.yml` says the same thing to whoever edits the pin.
 
 `build.sh` needs some golangci-lint on `PATH` to invoke its `custom` subcommand, but which one
 does not matter: `custom` builds the version it is told to, not its own.
@@ -369,6 +392,10 @@ salted with the binary's plugin hash and the linter settings, so a run goes cold
 - partly, in a new worktree. golangci's own cache carries across checkouts, but the Go build
   cache keys a module's compiled packages by directory, so the first run recompiles them: 5.7 s
   instead of 1.1 s for one package, 74 s instead of 3.4 s for the whole repo.
+
+The salt does not cover the go-tools override: it is the binary's version string, which hashes
+`plugin/` only. After changing or dropping the override, run `bin/tvrmsmith-gcl cache clean`, or
+cached findings from the old staticcheck stay in use.
 
 Tried and dropped:
 

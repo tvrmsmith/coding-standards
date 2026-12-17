@@ -4,6 +4,13 @@
 # The version is a hard pin, not a floor: a module plugin is linked into golangci-lint's own
 # process, so the binary and the plugin are built against one version of its internals. Raising
 # it means rebuilding, which is what `build.sh` is for.
+#
+# build.sh builds this version with honnef.co/go/tools replaced by go-tools commit fa9ae6d,
+# because staticcheck's `unused` before it is quadratic in package size. The override goes once a
+# staticcheck release contains fa9ae6d and the version here requires that release. A staticcheck
+# release alone is not enough: golangci-lint decides which one the binary links. build.sh refuses
+# to build when this version requires a staticcheck release it does not know, which is the prompt
+# to check that release and drop the override or extend its list.
 version: v2.13.2
 name: tvrmsmith-gcl
 destination: ./bin
