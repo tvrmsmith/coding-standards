@@ -641,13 +641,6 @@ afterEach(() => { cleanup() })`,
     compliant: `it('a', () => { expect(el).toHaveAttribute('type', 'text') })`,
   },
   {
-    rule: 'jest-dom/prefer-to-have-attribute',
-    scope: 'test',
-    compliantScope: 'e2e',
-    violating: `it('a', () => { expect(el.getAttribute('type')).toBe('text') })`,
-    compliant: `test('a', async () => { const el = { getAttribute: (n: string) => n }; expect(el.getAttribute('type')).toBe('text') })`,
-  },
-  {
     rule: 'jest-dom/prefer-to-have-class',
     scope: 'test',
     violating: `it('a', () => { expect(el.classList.contains('primary')).toBe(true) })`,

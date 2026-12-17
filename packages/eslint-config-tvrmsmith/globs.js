@@ -18,11 +18,7 @@ export const testFiles = [
  * End-to-end specs, by path: `e2e/` directories and `*.e2e.*` names. They drive a real browser
  * through Playwright or WebdriverIO, so Testing Library's vocabulary does not apply to them.
  */
-export const e2eFiles = [
-  '**/e2e/**',
-  `**/*.e2e.{${SCRIPT_EXTENSIONS}}`,
-  `**/*.e2e.{test,spec}.{${SCRIPT_EXTENSIONS}}`,
-]
+export const e2eFiles = ['**/e2e/**', '**/*.e2e.*']
 
 /** Every linted script file — production source and tests alike. */
 export const sourceFiles = [`**/*.{${SCRIPT_EXTENSIONS}}`]
