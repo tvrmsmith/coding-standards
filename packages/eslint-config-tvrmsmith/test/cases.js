@@ -72,6 +72,11 @@ declare const app: { use: (m: unknown) => void }
 interface Item { id: number }
 `
 
+/** A Playwright spec. `@playwright/test` is not installed; untyped linting leaves it unresolved. */
+const E2E_PREAMBLE = `
+import { test, expect } from '@playwright/test'
+`
+
 /**
  * The typed half of the suite gets its own preambles, and the reason is not tidiness.
  *
@@ -104,10 +109,14 @@ declare const service: Service
 `
 
 /**
+ * `compliantScope: 'e2e'` lints the compliant sample as a Playwright spec under `e2e/`, and the
+ * violating sample under `scope` as usual.
+ *
  * @type {{
  *   rule: string,
  *   selector?: { selector: string, message: string },
  *   scope: 'test' | 'source',
+ *   compliantScope?: 'e2e',
  *   violating: string,
  *   compliant: string,
  * }[]}
@@ -424,6 +433,13 @@ it('b', () => { expect(total).toBe(2) })`,
     scope: 'test',
     violating: `it('a', () => { const { getByRole } = render(<App />); getByRole('button') })`,
     compliant: `it('a', () => { render(<App />); screen.getByRole('button') })`,
+  },
+  {
+    rule: 'testing-library/prefer-screen-queries',
+    scope: 'test',
+    compliantScope: 'e2e',
+    violating: `it('a', () => { render(<App />).getByRole('button') })`,
+    compliant: `test('opens settings', async ({ page }) => { await page.getByRole('button', { name: 'Settings' }).click() })`,
   },
 
   // ---- D2 ----
@@ -3158,4 +3174,5 @@ export const preambles = {
   source: SOURCE_PREAMBLE,
   typedTest: TYPED_TEST_PREAMBLE,
   typedSource: TYPED_SOURCE_PREAMBLE,
+  e2e: E2E_PREAMBLE,
 }
