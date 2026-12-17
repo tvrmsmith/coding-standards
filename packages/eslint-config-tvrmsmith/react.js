@@ -6,7 +6,7 @@ import noEffect from 'eslint-plugin-react-you-might-not-need-an-effect'
 import sonarjs from 'eslint-plugin-sonarjs'
 import testingLibrary from 'eslint-plugin-testing-library'
 
-import { sourceFiles, testFiles } from './globs.js'
+import { e2eFiles, sourceFiles, testFiles } from './globs.js'
 
 /**
  * React/RTL slice. A non-React package should not load this — spread `base` alone there.
@@ -17,20 +17,36 @@ import { sourceFiles, testFiles } from './globs.js'
  *   A2, "assertions communicate meaning" (D5, the jest-dom matchers).
  * - **source** — `coding-standards/react.md`, "You might not need an Effect" (F1–F8, F10, F11).
  *
- * Runner-agnostic: `eslint-plugin-testing-library` and `eslint-plugin-jest-dom` key off
- * `@testing-library/*` imports and `expect(...)` calls, not off vitest or jest.
+ * Runner-agnostic: `eslint-plugin-testing-library` and `eslint-plugin-jest-dom` key off call
+ * shapes such as `getByRole(...)` and `expect(...)`, not off vitest or jest. Testing Library
+ * reports only in files that import it, through its `testing-library/utils-module` setting.
+ * jest-dom has no import check, so it is kept off end-to-end specs by path.
  *
  * Severity convention throughout: **error** for mechanical shapes with one right answer,
  * **warn** where the guideline admits a legitimate exception or the fix is a judgment call.
  */
 
-/** D1–D8, D10, D11 + A2/D5 — Testing Library and jest-dom, test files only. */
+/**
+ * A wrapper module that re-exports Testing Library, matched by the end of its import path:
+ * `./test-utils`, `@/test-utils` and `../../test-utils` all count.
+ */
+const TEST_UTILS_MODULE = 'test-utils'
+
+/**
+ * D1–D8, D10, D11: Testing Library, test files that import it only.
+ * A Playwright spec is also `*.spec.ts`, and `page.getByRole(...)` has the shape of a
+ * render-result query with no `screen` to switch to. Setting `testing-library/utils-module`
+ * turns off the plugin's aggressive reporting, so it reports only in files that import
+ * `@testing-library/*` or the test-utils wrapper, wherever the file lives.
+ */
 const reactTests = {
   name: 'tvrmsmith/react/testing-library',
   files: testFiles,
   plugins: {
     'testing-library': testingLibrary,
-    'jest-dom': jestDom,
+  },
+  settings: {
+    'testing-library/utils-module': TEST_UTILS_MODULE,
   },
   rules: {
     // D1 — query through `screen`, not the render result.
@@ -91,7 +107,21 @@ const reactTests = {
     'testing-library/no-wait-for-multiple-assertions': 'error',
     'testing-library/no-wait-for-side-effects': 'error',
     'testing-library/no-wait-for-snapshot': 'error',
+  },
+}
 
+/**
+ * A2/D5: jest-dom, test files only, not end-to-end specs. `eslint-plugin-jest-dom` has no
+ * import check, so e2e specs are left out by path: `e2e/` directories and `*.e2e.*` names.
+ */
+const reactJestDom = {
+  name: 'tvrmsmith/react/jest-dom',
+  files: testFiles,
+  ignores: e2eFiles,
+  plugins: {
+    'jest-dom': jestDom,
+  },
+  rules: {
     // A2 / D5 — jest-dom matchers, all 12. `expect(el).toBeInTheDocument()` fails with
     // "element not found"; the hand-rolled `expect(el).not.toBeNull()` fails with
     // "expected null not to be null". Every one is autofixable and mechanical: error.
@@ -411,4 +441,4 @@ const reactA11y = {
   }),
 }
 
-export default [reactTests, reactSource, reactJsx, reactA11y]
+export default [reactTests, reactJestDom, reactSource, reactJsx, reactA11y]
