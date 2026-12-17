@@ -97,7 +97,15 @@ go_lint() {
     # golangci's stderr is let through rather than captured: it carries the deprecation warnings
     # and the real diagnostics of a run that went wrong, and a reader needs those where they
     # happen rather than folded into a failure message after the fact.
-    if ! (cd "$module" && "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
+    #
+    # GOGC=200 rather than Go's 100, unless the caller set GOGC. A profile of a cold run put 22% of
+    # golangci's CPU in garbage collection, and doubling the heap growth between collections cut
+    # the run's total CPU by about 16% for roughly 1.5 to 1.75 times the peak memory. The findings
+    # are identical; the collector decides when memory is reclaimed, never what is analysed. No
+    # GOMEMLIMIT beside it, because a repo whose live heap passes a fixed limit makes the collector
+    # run almost continuously, which costs more CPU than the default it replaced. go/README.md has
+    # the measurements.
+    if ! (cd "$module" && GOGC=${GOGC:-200} "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
       --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
       --output.json.path "$report" "${packages[@]}") </dev/null; then
       status=1

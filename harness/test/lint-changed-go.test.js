@@ -63,6 +63,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+[ -z "\${STUB_GOGC_LOG:-}" ] || printf '%s\\n' "\${GOGC-unset}" >"$STUB_GOGC_LOG"
+
 [ "\${STUB_EXIT:-0}" -eq 0 ] || exit "$STUB_EXIT"
 
 if [ -z "$out" ]; then
@@ -324,6 +326,32 @@ test('a registered repository is linted', { skip }, () => {
     writeFileSync(f.registry, `${f.repo}\n`)
     writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
     assert.match(lint(f.repo, f).stdout, /stub finding/)
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('the linter runs with GOGC=200 when the caller set none', { skip }, () => {
+  const f = fixture()
+  try {
+    writeFileSync(f.registry, `${f.repo}\n`)
+    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
+    const log = join(f.root, 'gogc')
+    lint(f.repo, f, { GOGC: undefined, STUB_GOGC_LOG: log })
+    assert.equal(readFileSync(log, 'utf8'), '200\n')
+  } finally {
+    f.cleanup()
+  }
+})
+
+test("a caller's own GOGC reaches the linter unchanged", { skip }, () => {
+  const f = fixture()
+  try {
+    writeFileSync(f.registry, `${f.repo}\n`)
+    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
+    const log = join(f.root, 'gogc')
+    lint(f.repo, f, { GOGC: '100', STUB_GOGC_LOG: log })
+    assert.equal(readFileSync(log, 'utf8'), '100\n')
   } finally {
     f.cleanup()
   }
