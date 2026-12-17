@@ -19,6 +19,9 @@ on:
 permissions:
   contents: read
   issues: write
+  # To start Issue to PR on the issue this files: an issue opened with the job
+  # token starts no workflow by itself, but a dispatch with it does.
+  actions: write
 
 jobs:
   check:
@@ -58,7 +61,7 @@ jobs:
 
           # ready-for-agent, not needs-triage: the decision is already made (raise it), and the
           # body says what raising it involves. See docs/agents/triage-labels.md.
-          gh issue create --title "$title" --label ready-for-agent --body "$(cat <<EOF
+          url="$(gh issue create --title "$title" --label ready-for-agent --body "$(cat <<EOF
           \`go/.custom-gcl.yml\` pins **$pinned**. The latest release is **$latest**.
 
           Raising it is an edit to that one line and a rerun of \`go/build.sh\`, which rebuilds
@@ -74,4 +77,12 @@ jobs:
 
           Filed by .github/workflows/golangci-pin.yml.
           EOF
-          )"
+          )")"
+
+          # Issue to PR takes this one bot issue to a pull request that raises
+          # the pin; it checks the title, label and closing line above before it
+          # does. Only a newly filed issue starts it, so an open issue is not
+          # worked again every week.
+          number="${url##*/}"
+          gh workflow run issue-to-pr.yml -f issue_number="$number"
+          echo "filed #$number and started Issue to PR on it"
