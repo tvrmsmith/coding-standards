@@ -380,10 +380,12 @@ Tried and dropped:
   however small it is, and a repo whose live heap passes it makes the collector run almost
   continuously.
 
-On a machine where the lint competes with other work, two knobs stay machine-local rather than in
-the preset: `GOMAXPROCS=2` in the environment caps how many cores one run takes at once (the same
-total CPU spread over longer: 4.8 s instead of 3.2 s wall for a cold package), and `nice` lowers
-its priority.
+The lint competes with whatever else the machine is doing, so the hook applies two more knobs by
+default, both in the environment rather than in the preset: `GOMAXPROCS=2` caps how many cores one
+run takes at once (the same total CPU spread over longer: 4.8 s instead of 3.2 s wall for a cold
+package), and `nice -n 10` lowers its priority. Neither changes the findings. To give a run more
+cores, set `GOMAXPROCS` in the environment the hook runs in, for example `GOMAXPROCS=8 git commit`;
+the hook keeps a caller's value. The priority is fixed.
 
 ## Tests
 
