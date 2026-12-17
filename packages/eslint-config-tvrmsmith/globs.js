@@ -16,7 +16,8 @@ export const testFiles = [
 
 /**
  * End-to-end specs, by path: `e2e/` directories and `*.e2e.*` names. They drive a real browser
- * through Playwright or WebdriverIO, so Testing Library's vocabulary does not apply to them.
+ * through Playwright or WebdriverIO, so jest-dom's matchers do not apply to them. Testing Library
+ * needs no path: it reports only in files that import it.
  */
 export const e2eFiles = ['**/e2e/**', '**/*.e2e.*']
 

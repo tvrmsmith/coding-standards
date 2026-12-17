@@ -168,28 +168,46 @@ describe('slice scoping', () => {
     assert.ok(!fired.some((r) => r?.startsWith('testing-library/')))
   })
 
-  test('Testing Library and jest-dom rules do not apply to e2e specs', async () => {
+  const pluginRulesOn = async (code, path, prefix) => {
+    const [result] = await eslint.lintText(code, { filePath: join(fixturePackage, path) })
+    return result.messages.map((m) => m.ruleId ?? '').filter((r) => r.startsWith(prefix))
+  }
+
+  test('Testing Library rules report only in files that import it, wherever they live', async () => {
     const playwrightSpec = `
-import { test, expect } from '@playwright/test'
+import { test } from '@playwright/test'
 test('settings', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByTestId('save').click()
-  const el = { getAttribute: (n: string) => n }
-  expect(el.getAttribute('type')).toBe('text')
 })
 `
-    const rtlOrJestDomRulesOn = async (path) => {
-      const [result] = await eslint.lintText(playwrightSpec, { filePath: join(fixturePackage, path) })
-      return result.messages
-        .map((m) => m.ruleId ?? '')
-        .filter((r) => r.startsWith('testing-library/') || r.startsWith('jest-dom/'))
-    }
+    const componentTest = (source) => `
+import { render } from '${source}'
+declare const App: () => JSX.Element
+it('a', () => { render(<App />).getByRole('button') })
+`
+    const tl = 'testing-library/'
 
-    assert.deepEqual(await rtlOrJestDomRulesOn('e2e/settings.spec.ts'), [])
-    assert.deepEqual(await rtlOrJestDomRulesOn('tests/settings.e2e.spec.ts'), [])
-    const onComponentTest = await rtlOrJestDomRulesOn('src/sample.test.tsx')
-    assert.ok(onComponentTest.some((r) => r.startsWith('testing-library/')), onComponentTest.join(', '))
-    assert.ok(onComponentTest.some((r) => r.startsWith('jest-dom/')), onComponentTest.join(', '))
+    assert.deepEqual(await pluginRulesOn(playwrightSpec, 'tests/settings.spec.ts', tl), [])
+    assert.deepEqual(await pluginRulesOn(playwrightSpec, 'e2e/settings.spec.ts', tl), [])
+    assert.deepEqual(await pluginRulesOn(playwrightSpec, 'src/sample.test.tsx', tl), [])
+    for (const source of ['@testing-library/react', '../test-utils', '@/test-utils']) {
+      const fired = await pluginRulesOn(componentTest(source), 'src/sample.test.tsx', tl)
+      assert.ok(fired.includes('testing-library/prefer-screen-queries'), `${source}: ${fired.join(', ')}`)
+    }
+  })
+
+  test('jest-dom rules stay off e2e specs, by path', async () => {
+    const spec = `
+const el = { getAttribute: (n: string) => n }
+expect(el.getAttribute('type')).toBe('text')
+`
+    const jd = 'jest-dom/'
+
+    assert.deepEqual(await pluginRulesOn(spec, 'e2e/settings.spec.ts', jd), [])
+    assert.deepEqual(await pluginRulesOn(spec, 'tests/settings.e2e.spec.ts', jd), [])
+    const fired = await pluginRulesOn(spec, 'src/sample.test.tsx', jd)
+    assert.ok(fired.includes('jest-dom/prefer-to-have-attribute'), fired.join(', '))
   })
 
   test('base is React-free', () => {

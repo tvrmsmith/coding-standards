@@ -51,12 +51,17 @@ it names registers the plugins itself.
 
 A repo of any size tends to have several vitest majors and jest side by side, React Native included.
 Nothing here depends on which. `eslint-plugin-testing-library` and `eslint-plugin-jest-dom` key off
-call shapes such as `getByRole(...)` and `expect(...)`, not off imports.
+call shapes such as `getByRole(...)` and `expect(...)`, not off the runner.
 
-End-to-end specs get neither plugin: anything under an `e2e/` directory, or named `*.e2e.*`.
-Playwright's `page.getByRole(...)` has the shape of a render-result query and Playwright has no
-`screen`, so the Testing Library rules would flag every spec. A Playwright spec named `*.spec.ts`
-outside `e2e/` still gets them; move it under `e2e/` or name it `*.e2e.spec.ts`.
+End-to-end specs are kept out of both plugins, each the only way it can be:
+
+- **Testing Library, by import.** Its rules report only in files that import `@testing-library/*`
+  or a wrapper whose import path ends in `test-utils` (`./test-utils`, `@/test-utils`). A
+  Playwright spec imports neither, so `page.getByRole(...)` is never read as a render-result query,
+  whatever the spec is named or wherever it lives.
+- **jest-dom, by path.** `eslint-plugin-jest-dom` has no import check, so its rules skip anything
+  under an `e2e/` directory or named `*.e2e.*`. A Playwright spec named `*.spec.ts` outside `e2e/`
+  still gets them; move it under `e2e/` or name it `*.e2e.spec.ts`.
 
 `eslint-plugin-jest` is registered too, and its name is the misleading part: **it is not a bet on
 jest.** The A2/A5 rules enabled from it decide syntactically, through the plugin's `parseJestFnCall`,
@@ -224,10 +229,12 @@ carries that part.
 preference with a real exception: testId is a legitimate last resort when nothing accessible
 identifies the node.
 
-The slice leaves out e2e specs (see [No test runner is assumed](#no-test-runner-is-assumed)) by
-path, through `ignores`. Scoping it by import instead, with the
-plugin's `testing-library/utils-module` setting, would silence component tests that import
-`render` from a local test-utils wrapper, and `eslint-plugin-jest-dom` has no import mode at all.
+The Testing Library rules are scoped by import, through the plugin's `testing-library/utils-module`
+setting, set to `test-utils`. A component test that imports `render` from a wrapper by another name
+gets no Testing Library rules; name the wrapper `test-utils`, or import from `@testing-library/*`.
+The jest-dom rules are their own slice, `tvrmsmith/react/jest-dom`, and leave out e2e specs by path
+through `ignores`, because the plugin has no import mode at all (see
+[No test runner is assumed](#no-test-runner-is-assumed)).
 
 ### react — effects (all source files)
 
