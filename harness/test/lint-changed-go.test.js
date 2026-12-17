@@ -10,7 +10,7 @@
  * `lint-changed` itself is not stubbed, because the scoping verdict is the thing being pinned.
  * That needs go on PATH, so the cases skip without it.
  */
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -43,6 +43,11 @@ function git(cwd, ...args) {
  * silent drop the design exists to prevent. `--path-mode abs`, because a relative path resolves
  * against the wrong directory in a monorepo submodule.
  *
+ * \`STUB_LOCK\` names a directory standing in for golangci's one lock per machine. The run that
+ * takes it holds it until another run has found it taken, so two runs always overlap. A run that
+ * finds it taken exits 3, as golangci does, unless it was passed \`--allow-serial-runners\`, in
+ * which case it waits for the lock.
+ *
  * The filename is absolute under $PWD because go.sh runs the linter from inside the module, which
  * is also the directory --path-mode abs makes golangci's own paths absolute against.
  */
@@ -52,8 +57,10 @@ path_mode=
 show_stats=
 per_linter=
 same_issues=
+serial=
 while [ $# -gt 0 ]; do
   case "$1" in
+    --allow-serial-runners) serial=1; shift ;;
     --output.json.path) out=$2; shift 2 ;;
     --path-mode) path_mode=$2; shift 2 ;;
     --show-stats=*) show_stats=\${1#--show-stats=}; shift ;;
@@ -66,6 +73,21 @@ done
 [ -z "\${STUB_GOGC_LOG:-}" ] || printf '%s\\n' "\${GOGC-unset}" >"$STUB_GOGC_LOG"
 
 [ "\${STUB_EXIT:-0}" -eq 0 ] || exit "$STUB_EXIT"
+
+if [ -n "\${STUB_LOCK:-}" ]; then
+  if mkdir "$STUB_LOCK/held" 2>/dev/null; then
+    tries=0
+    until [ -e "$STUB_LOCK/waiting" ] || [ "$tries" -ge 200 ]; do sleep 0.05; tries=$((tries + 1)); done
+  else
+    : >"$STUB_LOCK/waiting"
+    if [ -z "$serial" ]; then
+      echo "stub: parallel golangci-lint is running" >&2
+      exit 3
+    fi
+    until mkdir "$STUB_LOCK/held" 2>/dev/null; do sleep 0.05; done
+  fi
+  trap 'rmdir "$STUB_LOCK/held"' EXIT
+fi
 
 if [ -z "$out" ]; then
   echo "stub: no --output.json.path in argv" >&2
@@ -132,27 +154,41 @@ function runLog({ root }) {
     : []
 }
 
+function lintEnv({ root, registry, stub }, env) {
+  return {
+    ...process.env,
+    ...neutralised,
+    TVRMSMITH_GO_REPOS: registry,
+    TVRMSMITH_GCL: stub,
+    // Both under the fixture's own root, so a case neither reads the developer's waiver log nor
+    // writes a lint-changed binary into their real cache.
+    TVRMSMITH_WAIVERS: join(root, 'waivers.jsonl'),
+    XDG_CACHE_HOME: join(root, 'cache'),
+    XDG_STATE_HOME: join(root, 'state'),
+    NM_GATE: undefined,
+    ...env,
+  }
+}
+
 /** @returns {{ status: number, stdout: string, stderr: string }} */
-function lint(cwd, { root, registry, stub }, env = {}, args = ['--since', 'HEAD']) {
+function lint(cwd, f, env = {}, args = ['--since', 'HEAD']) {
   const result = spawnSync(script, ['--only', 'go', ...args], {
     cwd,
     encoding: 'utf8',
-    env: {
-      ...process.env,
-      ...neutralised,
-      TVRMSMITH_GO_REPOS: registry,
-      TVRMSMITH_GCL: stub,
-      // Both under the fixture's own root, so a case neither reads the developer's waiver log nor
-      // writes a lint-changed binary into their real cache.
-      TVRMSMITH_WAIVERS: join(root, 'waivers.jsonl'),
-      XDG_CACHE_HOME: join(root, 'cache'),
-      XDG_STATE_HOME: join(root, 'state'),
-      NM_GATE: undefined,
-      ...env,
-    },
+    env: lintEnv(f, env),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
+}
+
+/** {@link lint}, without blocking, so two runs can be in flight at once. */
+function lintAsync(cwd, f, env = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(script, ['--only', 'go', '--since', 'HEAD'], { cwd, encoding: 'utf8', env: lintEnv(f, env) }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== 'number') reject(error)
+      else resolve({ status: error ? error.code : 0, stdout, stderr })
+    })
+  })
 }
 
 /**
@@ -352,6 +388,27 @@ test("a caller's own GOGC reaches the linter unchanged", { skip }, () => {
     const log = join(f.root, 'gogc')
     lint(f.repo, f, { GOGC: '100', STUB_GOGC_LOG: log })
     assert.equal(readFileSync(log, 'utf8'), '100\n')
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('two runs at once on one machine both report', { skip }, async () => {
+  const f = fixture()
+  try {
+    writeFileSync(f.registry, `${f.repo}\n`)
+    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
+    writeFileSync(join(f.worktree, 'main.go'), 'package main\n\nfunc main() { _ = 2 }\n')
+    const lock = join(f.root, 'gcl-lock')
+    mkdirSync(lock)
+
+    // Two worktrees committing at once. golangci lets one run hold its lock and fails the other
+    // with 3 unless told to wait, and a run that broke fails the gate.
+    const results = await Promise.all([f.repo, f.worktree].map((cwd) => lintAsync(cwd, f, { STUB_LOCK: lock })))
+    for (const { status, stdout, stderr } of results) {
+      assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.equal(stdout, 'main.go:3:2: stub: stub finding\n')
+    }
   } finally {
     f.cleanup()
   }

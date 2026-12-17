@@ -105,8 +105,14 @@ go_lint() {
     # GOMEMLIMIT beside it, because a repo whose live heap passes a fixed limit makes the collector
     # run almost continuously, which costs more CPU than the default it replaced. go/README.md has
     # the measurements.
+    #
+    # --allow-serial-runners because golangci holds one lock per machine, in the temp directory,
+    # and a second run that cannot take it within five seconds exits 3. Two worktrees committing at
+    # once is ordinary, and a run that broke fails the gate, so the second run waits for the first
+    # instead. Not --allow-parallel-runners: concurrent runs share golangci's cache, which the lock
+    # is there to protect.
     if ! (cd "$module" && GOGC=${GOGC:-200} "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
-      --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
+      --allow-serial-runners --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
       --output.json.path "$report" "${packages[@]}") </dev/null; then
       status=1
       # stderr, not stdout: stdout carries one porcelain finding line and nothing else, and a
