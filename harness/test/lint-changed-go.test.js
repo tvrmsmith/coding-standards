@@ -70,7 +70,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -z "\${STUB_GOGC_LOG:-}" ] || printf '%s\\n' "\${GOGC-unset}" >"$STUB_GOGC_LOG"
+[ -z "\${STUB_ENV_LOG:-}" ] || printf '{"GOGC":"%s","GOMAXPROCS":"%s","nice":%s}\\n' \\
+  "\${GOGC-unset}" "\${GOMAXPROCS-unset}" "$(ps -o nice= -p $$)" >"$STUB_ENV_LOG"
 
 [ "\${STUB_EXIT:-0}" -eq 0 ] || exit "$STUB_EXIT"
 
@@ -108,6 +109,9 @@ cat >"$out" <<JSON
 {"Issues":[{"FromLinter":"stub","Text":"stub finding","Pos":{"Filename":"$PWD/main.go","Line":\${STUB_LINE:-3},"Column":\${STUB_COLUMN:-2}}}]}
 JSON
 `
+
+/** The niceness this test process runs at, the baseline a lowered priority is measured from. */
+const ownNiceness = Number(execFileSync('ps', ['-o', 'nice=', '-p', String(process.pid)], { encoding: 'utf8' }))
 
 /**
  * A repository with one committed .go file, a linked worktree, a stub linter and an empty
@@ -367,30 +371,37 @@ test('a registered repository is linted', { skip }, () => {
   }
 })
 
-test('the linter runs with GOGC=200 when the caller set none', { skip }, () => {
+/** The environment and niceness the stub linter ran with, for a changed registered repo. */
+function linterEnvironment(env) {
   const f = fixture()
   try {
     writeFileSync(f.registry, `${f.repo}\n`)
     writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
-    const log = join(f.root, 'gogc')
-    lint(f.repo, f, { GOGC: undefined, STUB_GOGC_LOG: log })
-    assert.equal(readFileSync(log, 'utf8'), '200\n')
+    const log = join(f.root, 'env.json')
+    lint(f.repo, f, { GOGC: undefined, GOMAXPROCS: undefined, ...env, STUB_ENV_LOG: log })
+    return JSON.parse(readFileSync(log, 'utf8'))
   } finally {
     f.cleanup()
   }
+}
+
+test('the linter runs with GOGC=200 when the caller set none', { skip }, () => {
+  assert.equal(linterEnvironment({}).GOGC, '200')
 })
 
 test("a caller's own GOGC reaches the linter unchanged", { skip }, () => {
-  const f = fixture()
-  try {
-    writeFileSync(f.registry, `${f.repo}\n`)
-    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
-    const log = join(f.root, 'gogc')
-    lint(f.repo, f, { GOGC: '100', STUB_GOGC_LOG: log })
-    assert.equal(readFileSync(log, 'utf8'), '100\n')
-  } finally {
-    f.cleanup()
-  }
+  assert.equal(linterEnvironment({ GOGC: '100' }).GOGC, '100')
+})
+
+test('the linter runs on two cores at lowered priority when the caller set neither', { skip }, () => {
+  const ran = linterEnvironment({})
+  assert.equal(ran.GOMAXPROCS, '2')
+  // A test runner already at the lowest priority leaves nothing to lower.
+  if (ownNiceness < 19) assert.ok(ran.nice > ownNiceness, `ran at niceness ${ran.nice}, the caller at ${ownNiceness}`)
+})
+
+test("a caller's own GOMAXPROCS reaches the linter unchanged", { skip }, () => {
+  assert.equal(linterEnvironment({ GOMAXPROCS: '8' }).GOMAXPROCS, '8')
 })
 
 test('two runs at once on one machine both report', { skip }, async () => {
