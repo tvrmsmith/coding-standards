@@ -99,15 +99,22 @@ internal static class AssertionSyntax
 
     /// <summary>
     /// Can this expression be named twice in a row and mean the same thing both times?
-    /// Identifiers, <c>this</c>/<c>base</c>, member access over those, and indexing by a literal.
+    /// Identifiers, <c>this</c>/<c>base</c>, member access over those, indexing by a literal, and
+    /// a lookup by a literal: a call through a member access whose arguments are all literals,
+    /// such as <c>headers.GetValues("X-Id")</c>.
     /// </summary>
     /// <remarks>
-    /// Invocations are excluded on purpose: <c>Repo.Load().Name</c> and <c>Repo.Load().Age</c>
-    /// are not assertions on one object, they are two calls, and combining them would change
-    /// behaviour rather than tidy it.
+    /// A parameterless call is stable only as a projection of a value reached by a literal key,
+    /// as in <c>headers.GetValues("X-Id").Single()</c>. With no key below it,
+    /// <c>Repo.Load().Name</c> and <c>Repo.Load().Age</c> are not assertions on one object, and
+    /// <c>numbers.Count</c> beside <c>numbers.Count()</c> differ by no key at all. A bare call
+    /// such as <c>Load()</c> has no object to look up on and is never stable. A call repeated
+    /// with the same arguments is kept out of a group by <c>TVRM0001</c>, not here.
     /// </remarks>
     public static bool IsStableReference(ExpressionSyntax? expression)
     {
+        var awaitingKey = false;
+
         while (true)
         {
             switch (expression)
@@ -116,21 +123,29 @@ internal static class AssertionSyntax
                 case ThisExpressionSyntax:
                 case BaseExpressionSyntax:
                 case PredefinedTypeSyntax:
-                    return true;
+                    return !awaitingKey;
 
                 case MemberAccessExpressionSyntax memberAccess:
                     expression = memberAccess.Expression;
                     continue;
 
-                case ElementAccessExpressionSyntax elementAccess:
-                    foreach (var argument in elementAccess.ArgumentList.Arguments)
+                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax callee } invocation:
+                    if (!HasOnlyLiteralArguments(invocation.ArgumentList))
                     {
-                        if (argument.Expression is not LiteralExpressionSyntax)
-                        {
-                            return false;
-                        }
+                        return false;
                     }
 
+                    awaitingKey = invocation.ArgumentList.Arguments.Count == 0;
+                    expression = callee.Expression;
+                    continue;
+
+                case ElementAccessExpressionSyntax elementAccess:
+                    if (!HasOnlyLiteralArguments(elementAccess.ArgumentList))
+                    {
+                        return false;
+                    }
+
+                    awaitingKey = false;
                     expression = elementAccess.Expression;
                     continue;
 
@@ -142,6 +157,19 @@ internal static class AssertionSyntax
                     return false;
             }
         }
+    }
+
+    private static bool HasOnlyLiteralArguments(BaseArgumentListSyntax arguments)
+    {
+        foreach (var argument in arguments.Arguments)
+        {
+            if (argument.Expression is not LiteralExpressionSyntax)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Strips redundant parentheses without changing what the expression denotes.</summary>

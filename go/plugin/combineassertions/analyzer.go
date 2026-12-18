@@ -183,7 +183,7 @@ func subjectOf(pass *analysis.Pass, stmt ast.Stmt) (subject, bool) {
 // Three shapes are rejected, and each rejection is what keeps the rule honest. A bare
 // identifier is not picking an object apart. A chain containing a call is not one object
 // either: `load().Page` and `load().Age` are two calls, the same reason the C# half opens no
-// group on a receiver holding one. And an index makes the subject an element rather than a
+// group on a receiver repeating one. And an index makes the subject an element rather than a
 // field, which the count-then-index half owns.
 func fieldRoot(expr ast.Expr) (*ast.Ident, bool) {
 	selector, ok := expr.(*ast.SelectorExpr)

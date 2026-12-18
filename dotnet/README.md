@@ -94,8 +94,12 @@ severity. The counterweight is the scope: under `using (new AssertionScope())`, 
 `using var scope = new AssertionScope();`, the property grouping is not reported at all, reading
 the scope as the author saying these genuinely cannot be combined. Count-then-index still fires
 inside a scope, because `BeEquivalentTo` against an expected array always works and exempting it
-would make the scope a way to hide it. A receiver containing a method call never opens a group
-either: `Load().Page` and `Load().Age` are two calls, not one object.
+would make the scope a way to hide it. A lookup that differs only by a literal key groups the way
+an indexer does: `headers.GetValues("A")` beside `headers.GetValues("B")`, with or without a
+parameterless call such as `.Single()` on top of it. A call repeated with the same arguments
+(`Load().Page` then `Load().Age`, or `Find(1).Page` then `Find(1).Age`) never opens a group, nor
+does a parameterless call with no key below it (`numbers.Count` then `numbers.Count()`): those
+are two calls, not one object.
 
 **`TVRM0002` looks only at the receiver chain, never at arguments.** `Client.BaseAddress!` is a
 setup precondition rather than the value under test, and the reference exempts it by name. A
