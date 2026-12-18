@@ -6,6 +6,8 @@
 # step: the binary *is* the plugin. `golangci-lint custom` reads .custom-gcl.yml next to this
 # script, fetches the pinned golangci-lint source, adds the local plugin module and builds both.
 #
+# The build also overrides one dependency of golangci-lint, see the go-tools pin below.
+#
 # Idempotent, and the second run is fast — the Go build cache does the work. Rerun it after
 # changing a rule, and after raising the pinned version in .custom-gcl.yml.
 set -euo pipefail
@@ -24,16 +26,62 @@ if ! command -v golangci-lint >/dev/null 2>&1; then
   exit 1
 fi
 
+real_go=$(command -v go) || { echo "build: no go on PATH" >&2; exit 1; }
+
+# staticcheck's `unused` calls objectpath.For once per object, and each call walks the whole
+# package scope, so its cost grows with the square of package size: minutes on a package of
+# tens of thousands of declarations. dominikh/go-tools fa9ae6d (go-tools#1839) fixes it, and no
+# release carries that commit yet (v0.8.2 still has the quadratic call). `golangci-lint custom`
+# has no setting to override a dependency, so a `go` shim on PATH adds a replace to the module it
+# generates, just before that module's `go mod tidy`.
+#
+# Drop gotools, gotools_lacking_fix, the shim and the proof after the build once a staticcheck
+# release contains fa9ae6d and the version pinned in .custom-gcl.yml requires that release. The
+# shim refuses to build when the pin requires a release not listed here, which is the prompt.
+gotools=v0.7.0-0.dev.0.20261024222742-fa9ae6d1a5e9
+gotools_lacking_fix="v0.8.1 v0.8.2"
+
+shim=$(mktemp -d)
+trap 'rm -rf "$shim"' EXIT
+cat > "$shim/go" <<'SHIM'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-} ${2:-}" = "mod tidy" ] && [ -f go.mod ] \
+  && grep -qx 'module github.com/golangci/golangci-lint/v2' go.mod; then
+  required=$(awk '$1 == "honnef.co/go/tools" { print $2; exit }
+    $1 == "require" && $2 == "honnef.co/go/tools" { print $3; exit }' go.mod)
+  case " $GOTOOLS_LACKING_FIX " in
+    *" $required "*) ;;
+    *) echo "build: golangci-lint $PINNED requires honnef.co/go/tools ${required:-(none)}, not a release known to lack fa9ae6d." >&2
+       echo "  If it contains fa9ae6d, delete the go-tools override in go/build.sh; if not, add it to gotools_lacking_fix." >&2
+       exit 1 ;;
+  esac
+  "$REAL_GO" mod edit -replace "honnef.co/go/tools=honnef.co/go/tools@$GOTOOLS"
+fi
+exec "$REAL_GO" "$@"
+SHIM
+chmod +x "$shim/go"
+
 built=bin/tvrmsmith-gcl
 
 # macOS caches a binary's code signature by inode and SIGKILLs a binary rewritten in place
 # (exit 137), so the old one is removed and the build writes a new file.
 rm -f "$built"
 
-echo "building golangci-lint $pinned with the personal plugin"
-golangci-lint custom
+echo "building golangci-lint $pinned with the personal plugin and honnef.co/go/tools at $gotools"
+PATH="$shim:$PATH" REAL_GO="$real_go" PINNED="$pinned" GOTOOLS="$gotools" \
+  GOTOOLS_LACKING_FIX="$gotools_lacking_fix" golangci-lint custom
 
 [ -x "$built" ] || { echo "build: golangci-lint custom did not produce $built" >&2; exit 1; }
+
+# The shim depends on `custom` running `go mod tidy` from PATH after its own edits. If that ever
+# changes, the binary builds fine against the old staticcheck, so the build info is the proof.
+overridden=$("$real_go" version -m "$built" | grep -F "=>"$'\t'"honnef.co/go/tools"$'\t'"$gotools"$'\t' || true)
+if [ -z "$overridden" ]; then
+  echo "build: $built was not built with the go-tools override:" >&2
+  "$real_go" version -m "$built" | grep -F honnef.co/go/tools | sed 's/^/  /' >&2
+  exit 1
+fi
 
 # Prove the plugin is linked in rather than that the build exited zero: a plugin that failed to
 # register leaves a perfectly good binary that silently enables nothing. `help linters` cannot
