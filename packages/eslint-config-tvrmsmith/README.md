@@ -101,6 +101,12 @@ or the fix is a judgment call.
 `no-raw-sql-in-migrations` (Roslyn's `TVRM0010`) has no ESLint half: it reads raw SQL handed to an
 EF Core migration, and TypeScript has no EF Core.
 
+The `prefer-linq-*` rules (Roslyn's `TVRM0014` to `TVRM0018`) have no ESLint half yet. Their
+TypeScript counterpart is a `for...of` that only pushes to an array, sums, counts, fills a `Map` or
+returns a boolean, rewritten as `map`, `filter`, `reduce`, `some` or `every`. No off-the-shelf rule in
+this preset reports it, so it needs a custom rule in `eslint-plugin-tvrmsmith`, tracked in
+[#256](https://github.com/tvrmsmith/coding-standards/issues/256).
+
 ### base — the assertion guidelines that need no React (test files only)
 
 | Rule | Severity | Guideline |

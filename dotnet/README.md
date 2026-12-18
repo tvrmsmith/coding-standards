@@ -41,6 +41,8 @@ src/Tvrmsmith.Analyzers/
   SubtypeTestScope.cs                        # which subtype tests TVRM0011 reports
   NoAssertionInLoopAnalyzer.cs               # TVRM0012
   NoDomainStaticHelperAnalyzer.cs            # TVRM0013
+  PreferLinqAnalyzer.cs                      # TVRM0014 to TVRM0018
+  LoopBody.cs                                # the one-job-per-element loop body they share
   AnalyzerReleases.{Shipped,Unshipped}.md
   config/Tvrmsmith.Analyzers.globalconfig    # the curated severities
   config/Tvrmsmith.Sonar.globalconfig        # generated: S3776 on, every other Sonar rule off
@@ -83,6 +85,11 @@ correct rewrite needs a judgement call the analyzer cannot make.
 | `TVRM0011` | `no-subtype-branching` | a test of which subtype a value is, against a class hierarchy declared in the same assembly, or a record base testing its own subtypes |
 | `TVRM0012` | `no-assertion-in-loop` | a loop in a test method that asserts once per iteration, outside an `AssertionScope` around the loop, reported once per loop |
 | `TVRM0013` | `no-domain-static-helper` | in a domain project, a public static method that is not an extension method, on a type with no instance state or behaviour, declared or inherited |
+| `TVRM0014` | `prefer-linq-projection` | in production code, a `foreach` that only adds to a local `List<T>` or `HashSet<T>` it started empty: `Select`, `Where` or `SelectMany`, then `ToList` or `ToHashSet` |
+| `TVRM0015` | `prefer-linq-sum` | in production code, a `foreach` that only adds to a local number it started at zero: `Sum` |
+| `TVRM0016` | `prefer-linq-count` | in production code, a `foreach` that only increments a local counter it started at zero: `Count` |
+| `TVRM0017` | `prefer-linq-any-all` | in production code, a `foreach` that returns `true` or `false` from an `if` and the other right after the loop: `Any` or `All` |
+| `TVRM0018` | `prefer-linq-to-dictionary` | in production code, a `foreach` that only calls `Add(key, value)` on a local `Dictionary` it started empty: `ToDictionary` |
 
 Two scoping decisions carry most of the precision, and both are load-bearing:
 
@@ -311,6 +318,71 @@ assembly and generated code are never reported.
 rule here it blocks through the pre-commit hook when the test touches a changed line, and an
 exception goes through a waiver.
 
+### TVRM0014 to TVRM0018 prefer-linq
+
+Production C# that turns one collection into another, or into a total, a count or a yes-or-no
+answer, says so with a LINQ call rather than a `foreach` that accumulates. A loop that builds an
+empty list, computes a few locals and `Add`s says how rather than what, and invites the next edit to
+mix a lookup, an early exit or a side effect into the same body. The rewrite is a projection, with
+any per-element mapping longer than one expression in a named method or local function. A
+`foreach` whose job is a side effect per element, such as sending, writing or logging, is not
+reported.
+
+One rule per shape, so a shape that misfires can be measured and waived on its own:
+
+| ID | Loop | Rewrite |
+|---|---|---|
+| `TVRM0014` | `var xs = new List<T>(); foreach (...) xs.Add(f(x));` and `HashSet<T>` alike | `Select(...).ToList()`, `Where`, `SelectMany` for `AddRange`, `ToHashSet` |
+| `TVRM0015` | `var total = 0m; foreach (...) total += f(x);` | `Sum(...)` |
+| `TVRM0016` | `var n = 0; foreach (...) if (p(x)) n++;` | `Count(...)` |
+| `TVRM0017` | `foreach (...) if (p(x)) return true; return false;` and the mirror image | `Any(...)` or `All(...)` |
+| `TVRM0018` | `var d = new Dictionary<K, V>(); foreach (...) d.Add(k(x), v(x));` | `ToDictionary(...)` |
+
+Every shape needs the same three things, and `PreferLinqAnalyzer.cs` and `LoopBody.cs` are the
+whole of that decision:
+
+- *The loop*: a plain `foreach`, not `await foreach`, over a type that is or implements
+  `IEnumerable<T>`, which is what LINQ extends. A non-generic `IEnumerable`, a `Span<T>` and other
+  pattern-based enumerables are not reported. The loop variable takes each element as it is: `foreach (Dog d in
+  animals)` over a `List<Animal>` casts every element, which a lambda over the sequence would not,
+  so it is not reported.
+- *The body*: plain local declarations, then one statement, optionally under an `if` with no
+  `else`. The locals become a lambda body or a `Select`, the `if` becomes a `Where`, and the one
+  statement says which call collects the result. Any other statement, an `else`, a `break`, a
+  `continue`, an `await` outside a nested lambda, or an assignment or increment other than the
+  accumulator's own, and the loop is not reported. The body also has to lift into a lambda
+  unchanged: it writes nothing declared outside it but the accumulator, and reads no `ref`, `in`
+  or `out` parameter, ref local, ref struct or struct `this`, none of which a lambda can capture.
+  Calls are taken as pure, so a call with a side effect in the body still reports.
+- *The accumulator*: a local declared earlier in the same block that starts empty, a collection
+  created with no elements (a capacity or comparer argument is allowed) or a number initialised to
+  a constant zero. Nothing names it between its declaration and the loop, the loop's own collection
+  included, and the body names it once, in that one statement. A dictionary counts only when filled
+  by `Add`, which throws on a duplicate key as `ToDictionary` does; an indexer write keeps the last
+  value, so its LINQ form would change behaviour and it is not reported. `+=` on a `string` is not
+  a sum. What the statement adds is already the accumulator's own element, key, value or
+  number type. LINQ takes its result type from the lambda, so an `int` added to a `List<long>`, a
+  `Dog` to a `HashSet<Animal>` or an `int` summed into a `long` would give a LINQ form of another
+  type, one that does not compile or overflows where the loop did not, and is not reported.
+
+`TVRM0017` needs no accumulator: the guarded statement is `return true;` or `return false;`, and the
+statement right after the loop returns the other one.
+
+**A body that awaits is not reported.** The loop that motivated these rules maps each element,
+fetches a catalog lazily on the first element that needs it, and returns early when that fetch
+fails. Its LINQ form is not a projection of the same body: the fetch has to move out of the
+per-element mapping first, up front or only when some element needs it, and the early exit becomes a
+check around the projection. That is a design choice the analyzer cannot make, so the loop stays
+silent and review carries it. Loops that exit early to find an element, the `First`,
+`FirstOrDefault` and `TakeWhile` shapes, and index loops over `xs[i]`, are not in this first pass
+either; they are the candidates to add once the five above have been measured on an adopted repo.
+
+The loop is reported at its `foreach` keyword, with the accumulating statement as an additional
+location, so writing a new loop or editing an existing loop's body touches the finding and editing
+elsewhere in the method does not. Test projects, as `TestProjectRecognition.cs` decides them, are
+skipped: test-side loops have rules of their own. All five carry the `NotConfigurable` tag, so a
+waiver is their only exception; see "Rules that cannot be switched off".
+
 ## Curated severities
 
 Two layers. **AwesomeAssertions.Analyzers `FAA0001`–`FAA0004`** is the assertion half, selected by
@@ -426,8 +498,8 @@ shape it must flag, and the compliant rewrite plus the near-misses it must stay 
 
 `verify-severities.sh` builds `tests/Consumer` — which has Central Package Management on and
 references neither analyzer package, the way a consuming repo would — three times. It is a test
-project, so `TVRM0010`, which skips test projects, reports in `tests/Consumer/Migrations/`, a
-sibling project it references:
+project, so `TVRM0010` and `TVRM0014` to `TVRM0018`, which skip test projects, report in
+`tests/Consumer/Migrations/`, a sibling project it references:
 
 1. **baseline**, no injection → zero `FAA` diagnostics. Keeps the control honest.
 2. **injected** via `CustomAfterMicrosoftCommonProps` → every id in the script's `injected_ids`

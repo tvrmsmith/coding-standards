@@ -106,6 +106,12 @@ elsewhere on the machine that holds golangci-lint's lock instead of exiting 3.
 `no-raw-sql-in-migrations` (Roslyn's `TVRM0010`) has no Go half: it reads raw SQL handed to an EF
 Core migration, and Go has no EF Core.
 
+The `prefer-linq-*` rules (Roslyn's `TVRM0014` to `TVRM0018`) have no Go half. They report a C#
+`foreach` that only builds a list, a sum, a count, a dictionary or a yes-or-no answer, because LINQ
+says each in one call. Go has no counterpart to rewrite into: the standard library has no `Map`,
+`Filter` or `Reduce`, `slices` stops at searching and sorting a slice already built, and a `for`
+loop that appends is how idiomatic Go builds one slice from another.
+
 One `register.Plugin` call per rule rather than one plugin holding every analyzer: the registered
 name *is* the linter name in the config, so a name per rule is what lets each be enabled,
 disabled and configured on its own.
