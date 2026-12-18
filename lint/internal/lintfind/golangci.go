@@ -20,6 +20,7 @@ type golangciIssue struct {
 	Text       string             `json:"Text"`
 	Severity   string             `json:"Severity"`
 	Pos        golangciPos        `json:"Pos"`
+	End        *golangciEnd       `json:"End"`
 	LineRange  *golangciLineRange `json:"LineRange"`
 }
 
@@ -27,6 +28,14 @@ type golangciPos struct {
 	Filename string `json:"Filename"`
 	Line     int    `json:"Line"`
 	Column   int    `json:"Column"`
+}
+
+// golangciEnd is where an analyzer said its finding ends, read for Line
+// alone. Stock golangci-lint never writes it: go/build.sh patches the binary
+// with go/patches/golangci-end-position.patch so that it carries
+// analysis.Diagnostic.End.
+type golangciEnd struct {
+	Line int `json:"Line"`
 }
 
 // golangciLineRange is read for To alone. From repeats Pos.Line on every
@@ -104,25 +113,27 @@ func ignoresGolangCIScope(linter string) bool {
 	return linter == "typecheck"
 }
 
-// golangciLocation reads one issue's Pos and LineRange into a Location.
-// EndLine is LineRange.To when the issue carries a LineRange and Pos.Line
-// otherwise, and StartColumn falls back to 1 when golangci writes 0, which
-// the typecheck linter genuinely does.
+// golangciLocation reads one issue's Pos, End and LineRange into a Location.
+// EndLine is the furthest of End.Line, LineRange.To and Pos.Line, and
+// StartColumn falls back to 1 when golangci writes 0, which the typecheck
+// linter genuinely does.
 //
-// In practice EndLine always equals Pos.Line today. golangci-lint 2.16.0 does
-// not carry analysis.Diagnostic.End into its JSON report, so LineRange is nil
-// on every issue the pinned binary produces, including the spans the two
-// custom analyzers under go/plugin set. go/README.md records the consequence
-// as a known gap. The branch stays because it costs nothing and reads the
-// spans straight away if golangci ever writes them.
+// End comes from analyzers, the two custom ones under go/plugin among them,
+// and only from the patched binary go/build.sh makes. LineRange comes from the
+// few linters that set it themselves (dupl, gosec, revive). Each is read
+// wherever it is present, so a stock binary still parses, scoping each
+// finding by its first line as it always did.
 //
-// A To below Pos.Line is refused, since the scope filter wants
+// An end below Pos.Line is refused, since the scope filter wants
 // line >= StartLine && line <= EndLine and such a span matches no line at
 // all, so the finding would vanish with neither a Dropped entry nor an
 // UNPARSED marker. Every sibling parser defends its span the same way.
 func golangciLocation(issue golangciIssue, path srcpath.Path) Location {
 	endLine := issue.Pos.Line
-	if issue.LineRange != nil && issue.LineRange.To >= issue.Pos.Line {
+	if issue.End != nil && issue.End.Line > endLine {
+		endLine = issue.End.Line
+	}
+	if issue.LineRange != nil && issue.LineRange.To > endLine {
 		endLine = issue.LineRange.To
 	}
 	startColumn := issue.Pos.Column

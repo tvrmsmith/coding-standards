@@ -306,13 +306,13 @@ no longer means the findings are advisory. It means golangci-lint's own exit cod
 a finding belongs to `lint-changed`, which reads the JSON report and keeps only what the change
 touched.
 
-Known gap: a Go finding over a multi-line span is scoped by its first line alone. golangci-lint
-2.16.0 does not carry `analysis.Diagnostic.End` into its JSON report, so the `LineRange` the
-parser would widen the span from is nil on every issue, including the spans
-`commentblocklength` and `combineassertions` set. Extending an existing over-long comment block
-without touching the line the block is reported at therefore does not block today. Closing it
-means either reporting the last line from the analyzers or widening scope for span-bearing
-linters, and neither is decided.
+A finding over a multi-line span is scoped by the whole span, as in C#. Stock golangci-lint
+2.16.0 does not carry `analysis.Diagnostic.End` into its JSON report, so `go/build.sh` patches the
+binary it builds with `go/patches/golangci-end-position.patch`, which adds an `End` to each issue
+an analyzer gave one. The parser reads it, so extending an over-long comment block or a run of
+assertions blocks even when the line the finding is reported at is above the change. A
+golangci-lint that is not the personal binary still parses, scoping by the first line alone. The
+patch goes once a golangci-lint release reports the end itself and `.custom-gcl.yml` pins it.
 
 The C# half no longer sits here and works the same way. The injected Roslyn ids still ship at
 `Warning` rather than `Error`, because the changed-line filter is what decides whether a warning

@@ -6,7 +6,9 @@
 # step: the binary *is* the plugin. `golangci-lint custom` reads .custom-gcl.yml next to this
 # script, fetches the pinned golangci-lint source, adds the local plugin module and builds both.
 #
-# The build also overrides one dependency of golangci-lint, see the go-tools pin below.
+# The build also overrides one dependency of golangci-lint, see the go-tools pin below, and
+# patches golangci-lint's own source so its JSON report says where a finding ends, see the
+# end-position patch below.
 #
 # Idempotent, and the second run is fast — the Go build cache does the work. Rerun it after
 # changing a rule, and after raising the pinned version in .custom-gcl.yml.
@@ -46,6 +48,19 @@ real_go="$(go env GOROOT)/bin/go"
 gotools=v0.7.0-0.dev.0.20261024222742-fa9ae6d1a5e9
 gotools_lacking_fix="v0.8.1 v0.8.2"
 
+# golangci-lint copies an analyzer's analysis.Diagnostic.Pos into its report and drops
+# Diagnostic.End, so a finding that spans lines (a comment block, a run of assertions) reads as
+# one line, and the changed-line gate drops it when the span starts above the change (issue 140).
+# patches/golangci-end-position.patch adds an End line and column to each issue that has one,
+# and lint/internal/lintfind/golangci.go reads it. The shim applies it to the source `custom`
+# fetched, in the same step as the go-tools replace. A pin whose source the patch no longer
+# applies to fails the build rather than building a binary that quietly reports no ends.
+#
+# Drop the patch, the apply in the shim and the End check after the build once a golangci-lint
+# release reports Diagnostic.End itself and .custom-gcl.yml pins it.
+end_patch="$(pwd)/patches/golangci-end-position.patch"
+[ -f "$end_patch" ] || { echo "build: no $end_patch" >&2; exit 1; }
+
 built=bin/tvrmsmith-gcl
 
 # Live lint hooks run $built while this builds, so it is built into a staging directory beside it,
@@ -70,15 +85,23 @@ if [ "${1:-} ${2:-}" = "mod tidy" ] && [ -f go.mod ] \
        echo "  If it contains fa9ae6d, delete the go-tools override in go/build.sh; if not, add it to gotools_lacking_fix." >&2
        exit 1 ;;
   esac
+  if git apply --check "$END_PATCH" 2>/dev/null; then
+    git apply "$END_PATCH"
+  elif ! git apply --reverse --check "$END_PATCH" 2>/dev/null; then
+    echo "build: patches/golangci-end-position.patch does not apply to golangci-lint $PINNED." >&2
+    echo "  If this release reports Diagnostic.End itself, drop the patch; if not, rebase it onto $PINNED." >&2
+    exit 1
+  fi
   "$REAL_GO" mod edit -replace "honnef.co/go/tools=honnef.co/go/tools@$GOTOOLS"
 fi
 exec "$REAL_GO" "$@"
 SHIM
 chmod +x "$shim/go"
 
-echo "building golangci-lint $pinned with the personal plugin and honnef.co/go/tools at $gotools"
+echo "building golangci-lint $pinned with the personal plugin, the end-position patch and honnef.co/go/tools at $gotools"
 PATH="$shim:$PATH" REAL_GO="$real_go" PINNED="$pinned" GOTOOLS="$gotools" \
-  GOTOOLS_LACKING_FIX="$gotools_lacking_fix" golangci-lint custom --destination "$stage"
+  GOTOOLS_LACKING_FIX="$gotools_lacking_fix" END_PATCH="$end_patch" \
+  golangci-lint custom --destination "$stage"
 
 [ -x "$staged" ] || { echo "build: golangci-lint custom did not produce $staged" >&2; exit 1; }
 
@@ -96,14 +119,24 @@ fi
 # answer this — it takes no --config, and a custom linter only exists once a config declares it
 # — so the proof is a real run over test/smoke, which holds one deliberate violation.
 #
+# The same run proves the end-position patch took: that violation is an eleven-line comment
+# block, so its issue has to carry an End. The report is JSON for that reason, since the text
+# output never showed an end and still does not.
+#
 # --allow-serial-runners for the same reason the lint hook passes it: golangci-lint holds one lock
 # per machine, and a run that cannot take it within five seconds exits 3 rather than waiting for
 # a hook running in another repository or worktree.
 found=$(cd test/smoke && "../../$staged" run --config ../../golangci.yml --issues-exit-code 0 \
-  --allow-serial-runners --output.text.print-issued-lines=false --output.text.colors=false . 2>&1)
+  --allow-serial-runners --output.json.path=stdout --output.text.path=/dev/null . 2>&1)
 case "$found" in
-  *tvrmsmith-comment-block-length*) ;;
+  *'"FromLinter":"tvrmsmith-comment-block-length"'*) ;;
   *) echo "build: $staged reported nothing on the deliberate violation in test/smoke:" >&2
+     printf '%s\n' "$found" | sed 's/^/  /' >&2
+     exit 1 ;;
+esac
+case "$found" in
+  *'"End":{"Line":'*) ;;
+  *) echo "build: $staged reported the test/smoke violation without an End, so the end-position patch did not take:" >&2
      printf '%s\n' "$found" | sed 's/^/  /' >&2
      exit 1 ;;
 esac

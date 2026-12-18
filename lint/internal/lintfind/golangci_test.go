@@ -126,6 +126,75 @@ func TestParseGolangCILineRange(t *testing.T) {
 	}
 }
 
+// TestParseGolangCIEnd pins issue 140: an issue from the patched binary
+// carrying an End parses to EndLine from End.Line, which is how a comment
+// block or a run of assertions that starts above the change still reaches the
+// lines the change wrote.
+func TestParseGolangCIEnd(t *testing.T) {
+	root := testRoot(t)
+	writeSource(t, root, "main.go")
+	filename := jsonEscape(root.Abs(srcpath.Path("main.go")))
+
+	doc := `{"Issues":[{"FromLinter":"tvrmsmith-comment-block-length","Text":"a finding","Pos":{"Filename":"` + filename + `","Line":4,"Column":2},"End":{"Line":14,"Column":20}}]}`
+	findings, _, err := ParseGolangCI(strings.NewReader(doc), root)
+	if err != nil {
+		t.Fatalf("ParseGolangCI() err = %v, want nil", err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("len(findings) = %d, want 1", len(findings))
+	}
+	want := Location{Path: srcpath.Path("main.go"), StartLine: 4, StartColumn: 2, EndLine: 14}
+	if got := findings[0].Locations[0]; got != want {
+		t.Errorf("Location = %+v, want %+v", got, want)
+	}
+}
+
+// TestParseGolangCIEndBelowPosIsRefused pins the same floor LineRange.To has:
+// an End above the issue's own line spans no line, so the span falls back to
+// that line rather than letting the finding vanish.
+func TestParseGolangCIEndBelowPosIsRefused(t *testing.T) {
+	root := testRoot(t)
+	writeSource(t, root, "main.go")
+	filename := jsonEscape(root.Abs(srcpath.Path("main.go")))
+
+	for _, end := range []int{0, 3} {
+		doc := `{"Issues":[{"FromLinter":"tvrmsmith-comment-block-length","Text":"a finding","Pos":{"Filename":"` + filename +
+			`","Line":4,"Column":2},"End":{"Line":` + strconv.Itoa(end) + `,"Column":1}}]}`
+		findings, _, err := ParseGolangCI(strings.NewReader(doc), root)
+		if err != nil {
+			t.Fatalf("ParseGolangCI(End %d) err = %v, want nil", end, err)
+		}
+		if len(findings) != 1 {
+			t.Fatalf("End %d: len(findings) = %d, want 1", end, len(findings))
+		}
+		got := findings[0].Locations[0]
+		if got.StartLine != 4 || got.EndLine != 4 {
+			t.Errorf("End %d: Location = %+v, want StartLine 4, EndLine 4", end, got)
+		}
+	}
+}
+
+// TestParseGolangCIEndAndLineRangeTakeTheFurthest pins how the two sources of
+// an end combine when one issue carries both: the span reaches whichever ends
+// later, since either one alone would scope part of the finding out.
+func TestParseGolangCIEndAndLineRangeTakeTheFurthest(t *testing.T) {
+	root := testRoot(t)
+	writeSource(t, root, "main.go")
+	filename := jsonEscape(root.Abs(srcpath.Path("main.go")))
+
+	for _, tc := range []struct{ end, to, want int }{{9, 6, 9}, {6, 9, 9}} {
+		doc := `{"Issues":[{"FromLinter":"revive","Text":"a finding","Pos":{"Filename":"` + filename +
+			`","Line":4,"Column":2},"End":{"Line":` + strconv.Itoa(tc.end) + `,"Column":1},"LineRange":{"From":4,"To":` + strconv.Itoa(tc.to) + `}}]}`
+		findings, _, err := ParseGolangCI(strings.NewReader(doc), root)
+		if err != nil {
+			t.Fatalf("ParseGolangCI(End %d, To %d) err = %v, want nil", tc.end, tc.to, err)
+		}
+		if got := findings[0].Locations[0].EndLine; got != tc.want {
+			t.Errorf("End %d, To %d: EndLine = %d, want %d", tc.end, tc.to, got, tc.want)
+		}
+	}
+}
+
 // TestParseGolangCIZeroColumnDefaultsToOne pins G3: the real typecheck shape,
 // Pos.Column of 0, parses to StartColumn 1.
 func TestParseGolangCIZeroColumnDefaultsToOne(t *testing.T) {
