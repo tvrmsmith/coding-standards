@@ -95,14 +95,14 @@ type propsImport struct {
 }
 
 // propsDoc is what reading and editing a props file both need: its Imports
-// at any depth, and where the root element's tags sit, so an edit can splice
-// bytes without reserialising, and so without touching anything else in it.
+// at any depth, and where the root element's end tag sits, so an edit can
+// splice bytes without reserialising, and so without touching anything else
+// in it.
 type propsDoc struct {
-	body      []byte
-	bom       bool
-	imports   []propsImport
-	rootStart span
-	rootEnd   span
+	body    []byte
+	bom     bool
+	imports []propsImport
+	rootEnd span
 }
 
 const utf8BOM = "\xef\xbb\xbf"
@@ -130,9 +130,6 @@ func parseProps(data []byte, path string) (propsDoc, error) {
 		at := span{before, decoder.InputOffset()}
 		switch token := token.(type) {
 		case xml.StartElement:
-			if depth == 0 {
-				doc.rootStart = at
-			}
 			depth++
 			rooted = true
 			if token.Name.Local == "Import" {

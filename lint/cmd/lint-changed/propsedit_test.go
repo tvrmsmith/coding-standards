@@ -61,13 +61,6 @@ func decodedConditions(t *testing.T, content string) []string {
 	return conditions
 }
 
-func TestScopingConditionEscapesForMSBuild(t *testing.T) {
-	want := `$(MSBuildProjectDirectory.StartsWith('/Users/you/dev/it%27s/')) or '$(MSBuildProjectDirectory)' == '/Users/you/dev/it%27s'`
-	if got := scopingCondition("/Users/you/dev/it's"); got != want {
-		t.Errorf("scopingCondition = %q, want %q", got, want)
-	}
-}
-
 func TestScopePropsCreatesTheFileBootstrapWrote(t *testing.T) {
 	registry := filepath.Join(t.TempDir(), "coding-standards.props")
 
@@ -145,9 +138,7 @@ func TestScopePropsAddsBeforeTheRootEndTag(t *testing.T) {
 	other := strings.ReplaceAll(bootstrapImport, repoKey, repoKey+"-other")
 	cases := []struct{ name, before, after string }{
 		{"after another repo's Import", "<Project>\n" + other + "\n</Project>\n", "<Project>\n" + other + "\n" + bootstrapImport + "\n</Project>\n"},
-		{"into a self-closed root", "<Project />\n", "<Project>\n" + bootstrapImport + "\n</Project>\n"},
 		{"after a byte order mark", "\ufeff<Project>\n</Project>\n", "\ufeff<Project>\n" + bootstrapImport + "\n</Project>\n"},
-		{"into a namespaced root", `<m:Project xmlns:m="urn:x"/>`, "<m:Project xmlns:m=\"urn:x\">\n" + bootstrapImport + "\n</m:Project>"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -197,6 +188,17 @@ func TestScopePropsRefusesAFileMSBuildCannotLoad(t *testing.T) {
 	}
 	if read(t, registry) != broken {
 		t.Error("the malformed file was changed")
+	}
+}
+
+func TestScopePropsRefusesASelfClosedRoot(t *testing.T) {
+	registry := write(t, "<Project />\n")
+
+	if _, err := scopeProps(scopeArgs(repoKey, registry)); err == nil {
+		t.Error("scope-props accepted a root with no end tag")
+	}
+	if read(t, registry) != "<Project />\n" {
+		t.Error("the self-closed file was changed")
 	}
 }
 

@@ -155,22 +155,10 @@ func scopingEdits(doc propsDoc, args ScopePropsArgs) ([]splice, string, error) {
 	if len(edits) > 0 {
 		return edits, propsWidened, nil
 	}
-	if doc.rootEnd.start < doc.rootEnd.end {
-		return []splice{{span{doc.rootEnd.start, doc.rootEnd.start}, importElement(args) + "\n"}}, propsAdded, nil
+	if doc.rootEnd.start == doc.rootEnd.end {
+		return nil, "", fmt.Errorf("%s: the root element has no end tag to add the Import before; add it by hand", args.Registry)
 	}
-	return []splice{selfClosedRootEdit(doc, args)}, propsAdded, nil
-}
-
-// selfClosedRootEdit opens a root written as <Project /> so it can hold the
-// Import, closing it with the root's own name, prefix included.
-func selfClosedRootEdit(doc propsDoc, args ScopePropsArgs) splice {
-	tag := doc.body[doc.rootStart.start:doc.rootStart.end]
-	name := tag[1:]
-	if i := bytes.IndexAny(name, " \t\r\n/>"); i >= 0 {
-		name = name[:i]
-	}
-	open := bytes.TrimRight(bytes.TrimSuffix(tag, []byte("/>")), " \t\r\n")
-	return splice{doc.rootStart, string(open) + ">\n" + importElement(args) + "\n</" + string(name) + ">"}
+	return []splice{{span{doc.rootEnd.start, doc.rootEnd.start}, importElement(args) + "\n"}}, propsAdded, nil
 }
 
 func importElement(args ScopePropsArgs) string {
