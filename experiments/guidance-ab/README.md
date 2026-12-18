@@ -7,8 +7,8 @@ machine and prints the result per group. It needs Node 24 and has no dependencie
 ## Run
 
 ```sh
-node cli.mjs arm      # the experiment: branches the arm log assigned to guidance or review-only
-node cli.mjs history  # observational: branches grouped by whether a transcript loaded the skill
+node cli.ts arm      # the experiment: branches the arm log assigned to guidance or review-only
+node cli.ts history  # observational: branches grouped by whether a transcript loaded the skill
 ```
 
 Both print a text report. `--json` prints the full report as JSON instead. Arm mode compares the two
@@ -54,7 +54,7 @@ be a run that stopped at lint before any review.
 
 ## Decision rule
 
-`DECISION_RULE` in `analyze.mjs` ships as `null`, so every arm verdict reads `not set`. Set it before
+`DECISION_RULE` in `analyze.ts` ships as `null`, so every arm verdict reads `not set`. Set it before
 the arms have data: a metric, a statistic, `favour: 'lower'`, and a margin. The verdict compares the
 rule's diff interval to the margin and reports `guidance`, `review-only`, or `inconclusive`.
 

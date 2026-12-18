@@ -62,7 +62,7 @@ Narrow on purpose, the same way the A1 rule beside it is. It reports only the di
 | `expect(users[method](isActive)).toBe(true)` | A computed member is not statically an `every`. |
 | `expect(users.every(isActive), 'all active').toBe(true)` | vitest's per-assertion message already says what the boolean does not. |
 
-The valid cases in `test/no-quantifier-assertion.test.js` are the specification of this
+The valid cases in `test/no-quantifier-assertion.test.ts` are the specification of this
 list.
 
 ## Options
@@ -87,7 +87,7 @@ runners gets the same behaviour everywhere.
 
 ## Provenance
 
-The shape was chosen by measurement, not intuition. `measure-a2-residue.mjs` in
+The shape was chosen by measurement, not intuition. `measure-a2-residue.ts` in
 `eslint-config-tvrmsmith` buckets every boolean assertion in a target repo by what its
 subject is, and this bucket was the largest one that is both syntactic and has a single
 clear rewrite. Re-run it against a target before adding another rule here.

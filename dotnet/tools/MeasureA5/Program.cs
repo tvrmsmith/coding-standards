@@ -3,7 +3,7 @@
 //
 // Written because the A5 question in C# is "which of these shapes actually occurs, and often
 // enough to earn an analyzer", and the honest answer is a count rather than an intuition. Same
-// job measure-a2-residue.mjs does for the TypeScript side.
+// job measure-a2-residue.ts does for the TypeScript side.
 //
 //   dotnet run --project dotnet/tools/MeasureA5 -- <repo-root> [--sample N]
 //

@@ -55,7 +55,7 @@ It reports only where the combined form asserts *exactly* what the separate ones
 | `expect(a.x).toBe(1); expect(a.x).toBe(2)` | One key cannot hold two values. |
 | `expect(a.user).toEqual(u); expect(a.user.name).toBe('Ada')` | A key cannot be both a value and an object. |
 
-The near-miss cases in `test/combine-assertions-on-same-object.test.js` are the
+The near-miss cases in `test/combine-assertions-on-same-object.test.ts` are the
 specification of this list.
 
 ## Options

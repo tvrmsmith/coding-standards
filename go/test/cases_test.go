@@ -1,6 +1,6 @@
 // Package lint holds the black-box proof that the curated config does what it says.
 //
-// The peer of packages/eslint-config-tvrmsmith/test/cases.js: a preset is a list of promises,
+// The peer of packages/eslint-config-tvrmsmith/test/cases.ts: a preset is a list of promises,
 // and a promise nobody exercised is a guess. Enabling a linter is not the same as it running,
 // and the ways it can be enabled and silent are all quiet ones.
 package lint_test

@@ -37,13 +37,19 @@ first: `harness/`, and then each `packages/*/` that has no `node_modules` yet. T
 not redundant — `harness` reaches the preset through pnpm's `link:` protocol, which symlinks the
 package directory without installing *its* dependencies, and there is no workspace root to do it
 instead. Without it a fresh clone dies at the smoke check with `ERR_MODULE_NOT_FOUND` on the five
-plugins `base.js` imports.
+plugins `base.ts` imports.
+
+## Requirements
+
+Node 22.18 or later. The harness and the preset it loads are TypeScript run directly by Node's
+type stripping, which is on by default from 22.18; there is no build step. On an older Node the
+hook and the bootstrap smoke check fail loudly on the first `.ts` import.
 
 ## Pieces
 
 | File | Job |
 | --- | --- |
-| `eslint-layer.js` | Loads the package's own ESLint config, spreads the personal preset after it. The layering, and the typed-layer gate. |
+| `eslint-layer.js` | The JavaScript entry ESLint and the editor are handed, because ESLint loads a TypeScript `--config` only through jiti or an unstable flag. It only imports `eslint-layer.ts`, which loads the package's own ESLint config, spreads the personal preset after it. The layering, and the typed-layer gate. |
 | `lint-changed.sh` | The one entrypoint. Resolves the repo, computes the changed set, runs every language branch that applies, then runs one `lint-changed` over every report the branches produced and, on a full `--staged` run, spends the waivers it matched once the whole run is clean. Appends a line per language that ran to the run log. `--only` runs a single branch. |
 | `linters/common.sh` | What every branch shares: argument parsing, repo resolution with the registry key from `lint-changed registry-key`, the changed set from `lint-changed changed-paths`, the scratch directory, `owner_groups`, which asks `lint-changed owners` for the build unit owning each changed file, `adoption`, which asks `lint-changed adopted` whether a registry names the repo, the ancestor walk `ts.sh` uses to find a package's installed ESLint, `lint_changed_bin`, which builds the filter once per run and memoises the path to a file, `add_reports`, the call every branch ends on to hand its reports up, `report_count`, which counts the reports handed up so far so the dispatcher can tell which branches ran, `run_filter`, the one `lint-changed` call that reads them, `spend_waivers`, `log_run`, which appends the run log through `lint-changed log-run`, and `rank_status`, the one place the ADR 0010 exit convention is folded. |
 | `linters/ts.sh` | Lints the changed JavaScript and TypeScript, each file through its own package's ESLint binary, to a JSON report, then hands every report up to the dispatcher's one `lint-changed` run, which blocks the commit on any finding touching a changed line. |
@@ -52,7 +58,7 @@ plugins `base.js` imports.
 | `errorlog.props` | Sets `ErrorLog` for that build, imported through `diagnostics-pass.targets`. MSBuild owns the report name because it has to expand `$(TargetFramework)` per inner build and escape the comma before the version suffix; the branch passes only the prefix. |
 | `linters/go.sh` | The Go counterpart: runs the personal golangci-lint binary over the packages owning the changed `.go` to a JSON report per module, then hands every report up to the dispatcher's one `lint-changed` run, which blocks the commit on any finding touching a changed line. |
 | `hooks/pre-commit` | Template for the installed hook. The enforcement gate. One template, one `lint-changed.sh --staged` call, whatever the repo is adopted for. |
-| `write-vscode-settings.mjs` | The editor half — points the extension at `eslint-layer.js`, so typing sees what committing sees. TypeScript only. |
+| `write-vscode-settings.ts` | The editor half — points the extension at `eslint-layer.js`, so typing sees what committing sees. TypeScript only. |
 | `bootstrap` | Installs all of the above into one repo, per language: `ts`, `dotnet` or `go`. |
 
 ## `--only`: one branch at a time
@@ -182,7 +188,7 @@ preset. The extension then reports the full rule set, including all nine
 `react-you-might-not-need-an-effect` rules, which an `overrideConfig`-only layer cannot reach:
 it can add rules but cannot merge two configs, and the merging is the whole point.
 
-Three things this depends on, all in `write-vscode-settings.mjs`'s header: `eslint.useFlatConfig`
+Three things this depends on, all in `write-vscode-settings.ts`'s header: `eslint.useFlatConfig`
 (the wrapper is flat config, and a package on ESLint 8 has flat off by default), `changeProcessCWD`
 working directories (the wrapper finds the package config via `process.cwd()`), and an ESLint
 editor integration actually being installed — `bootstrap` warns when it cannot find one, because
@@ -303,7 +309,7 @@ Three things about it differ from the other two:
   worktree, and the lint run resolves the same way, in `lint-changed registry-key`, before it
   looks itself up. Both use `git rev-parse --git-common-dir`, whose parent is the main checkout
   in either case.
-  `test/lint-changed-go.test.js` pins all four combinations of registered/not and
+  `test/lint-changed-go.test.ts` pins all four combinations of registered/not and
   worktree/not, because a skip that should have been a run is silent and looks exactly like a
   repo with no findings.
 - **A finding blocks when it touches a changed line**, the same arrangement as the .NET half.

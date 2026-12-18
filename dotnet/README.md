@@ -338,7 +338,7 @@ The rules that already report at `warning` or `error` are deliberately left alon
 here would also subject them to changed-files scoping, which would *reduce* what the target repo
 already reports. A quiet rule reports nothing today, so scoping it costs nothing.
 
-`node ../generate-ca-severities.mjs` regenerates the block. It reads the rule set from the SDK
+`node ../generate-ca-severities.ts` regenerates the block. It reads the rule set from the SDK
 rather than a pinned list, so an SDK upgrade that adds `CA` rules picks them up instead of quietly
 leaving them off, and it emits the two other places the same ids must appear — see
 "Three files, one list" below. The exclusions and the reason for each are in the generator.
@@ -375,7 +375,7 @@ The mechanics:
   each of which would block a commit. `config/Tvrmsmith.Sonar.globalconfig` raises `S3776` and sets
   every other Sonar id to `none`, disabled ones included so a release that turns one on cannot slip past. It has to
   be per id: Sonar's categories contain spaces, which a `dotnet_analyzer_diagnostic.category-*` key
-  cannot express. `generate-ca-severities.mjs` writes it from the pinned package, so a Sonar bump
+  cannot express. `generate-ca-severities.ts` writes it from the pinned package, so a Sonar bump
   is a version edit plus a rerun.
 - **A target that already runs Sonar owns every Sonar rule, `S3776` included.** In phase 1, if
   any other `SonarAnalyzer.CSharp.dll` reaches the compiler, ours and the Sonar config step aside
@@ -555,7 +555,7 @@ drift:
 3. `local/tvrmsmith-scope-changed.sh` — the `ids=` list. An id missing here escapes changed-files
    scoping and reports the whole standing backlog on every build.
 
-`generate-ca-severities.mjs` writes all three from one exclusion table, and writes the Sonar
+`generate-ca-severities.ts` writes all three from one exclusion table, and writes the Sonar
 config from the pinned package as a fourth output. `S3776` is in none of the three lists: its
 severity lives in the Sonar config, and `Local.props` adds it to the other two only while our
 Sonar copy is loaded, so that all of it steps aside together for a target that runs its own. `--check`
@@ -615,7 +615,7 @@ Adding such a rule:
 1. Pass `customTags: WellKnownDiagnosticTags.NotConfigurable` to its descriptor.
 2. Call `ChangedFileScope.Reports` before every `ReportDiagnostic`, and test that an unchanged file
    of a scoped build stays silent.
-3. Leave its id out of `ours` in `generate-ca-severities.mjs`, so it is in none of the three files,
+3. Leave its id out of `ours` in `generate-ca-severities.ts`, so it is in none of the three files,
    and name it in the globalconfig's comment on these rules.
 4. Keep it in `injected_ids` in `tests/verify-severities.sh`, which still proves delivery.
 
