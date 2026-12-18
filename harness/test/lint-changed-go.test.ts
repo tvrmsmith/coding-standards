@@ -125,7 +125,7 @@ cat >"$out" <<JSON
 JSON
 `
 
-/** The niceness this test process runs at, the baseline a lowered priority is measured from. */
+/** The niceness this test process runs at, which the linter should inherit unchanged. */
 const ownNiceness = Number(execFileSync('ps', ['-o', 'nice=', '-p', String(process.pid)], { encoding: 'utf8' }))
 
 /**
@@ -412,11 +412,10 @@ test("a caller's own GOGC reaches the linter unchanged", { skip }, () => {
   assert.equal(linterEnvironment({ GOGC: '100' }).GOGC, '100')
 })
 
-test('the linter runs on two cores at lowered priority when the caller set neither', { skip }, () => {
+test("the linter runs on every core at the caller's priority when the caller set neither", { skip }, () => {
   const ran = linterEnvironment({})
-  assert.equal(ran.GOMAXPROCS, '2')
-  // A test runner already at the lowest priority leaves nothing to lower.
-  if (ownNiceness < 19) assert.ok(ran.nice > ownNiceness, `ran at niceness ${ran.nice}, the caller at ${ownNiceness}`)
+  assert.equal(ran.GOMAXPROCS, 'unset')
+  assert.equal(ran.nice, ownNiceness)
 })
 
 test("a caller's own GOMAXPROCS reaches the linter unchanged", { skip }, () => {
