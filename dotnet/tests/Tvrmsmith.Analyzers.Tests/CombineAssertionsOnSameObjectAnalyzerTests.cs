@@ -218,4 +218,147 @@ public class CombineAssertionsOnSameObjectAnalyzerTests
                 }
             }
             """);
+
+    /// <summary>
+    /// A lookup by a literal key is the indexer spelled as a method: two keys on one object are
+    /// two members of it, exactly as <c>bag["A"]</c> and <c>bag["B"]</c> are.
+    /// </summary>
+    [Fact]
+    public Task FiresOnLookupsDifferingOnlyByALiteralKey() =>
+        Verify.Fires(
+            """
+            public class Bag
+            {
+                public string GetValues(string key) => key;
+            }
+
+            public class LookupTests
+            {
+                public void Values(Bag bag)
+                {
+                    {|#0:bag.GetValues("A").Should().Be("1");|}
+                    {|#1:bag.GetValues("B").Should().Be("2");|}
+                }
+            }
+            """,
+            Expect.Diagnostic(Descriptors.CombineAssertionsOnSameObject)
+                .WithLocation(0)
+                .WithLocation(1)
+                .WithArguments("2", "bag"));
+
+    /// <summary>
+    /// A call keyed by a variable may be any call at all, and two of them are two calls to
+    /// combine, not two members of one object.
+    /// </summary>
+    [Fact]
+    public Task SilentOnLookupsKeyedByAVariable() =>
+        Verify.Silent(
+            """
+            public class Bag
+            {
+                public string GetValues(string key) => key;
+            }
+
+            public class LookupTests
+            {
+                public void Values(Bag bag, string a, string b)
+                {
+                    bag.GetValues(a).Should().Be("1");
+                    bag.GetValues(b).Should().Be("2");
+                }
+            }
+            """);
+
+    /// <summary>
+    /// <c>HttpHeaders</c> has no indexer, so a header can only be read through a lookup, and a
+    /// parameterless call projecting each looked-up value still differs by the key below it.
+    /// </summary>
+    [Fact]
+    public Task FiresOnAProjectionOfEachLiteralKeyLookup() =>
+        Verify.Fires(
+            """
+            using System.Linq;
+            using System.Net.Http;
+
+            public class HeaderTests
+            {
+                public void Forwarded(HttpRequestMessage request)
+                {
+                    {|#0:request.Headers.GetValues("X-Tenant").Single().Should().Be("acme");|}
+                    {|#1:request.Headers.GetValues("X-User").Single().Should().Be("alice");|}
+                    {|#2:request.Headers.GetValues("X-Trace").Single().Should().Be("t1");|}
+                }
+            }
+            """,
+            Expect.Diagnostic(Descriptors.CombineAssertionsOnSameObject)
+                .WithLocation(0)
+                .WithLocation(1)
+                .WithLocation(2)
+                .WithArguments("3", "request"));
+
+    /// <summary>
+    /// The same key twice is the same call twice. Combining the assertions would change how many
+    /// times it runs.
+    /// </summary>
+    [Fact]
+    public Task SilentWhenALookupIsRepeatedWithTheSameKey() =>
+        Verify.Silent(
+            """
+            public class Repository
+            {
+                public PagedResult Find(int id) => new PagedResult();
+            }
+
+            public class RepositoryTests
+            {
+                public void Paging(Repository repository)
+                {
+                    repository.Find(1).Page.Should().Be(2);
+                    repository.Find(1).PageSize.Should().Be(3);
+                }
+            }
+            """);
+
+    /// <summary>
+    /// A parameterless call is a member of the value only when a key picked that value out.
+    /// <c>Count</c> beside <c>Count()</c> differ by no key at all.
+    /// </summary>
+    [Fact]
+    public Task SilentOnAParameterlessCallWithNoKeyBelowIt() =>
+        Verify.Silent(
+            """
+            using System.Linq;
+
+            public class CountTests
+            {
+                public void Counts(List<int> numbers)
+                {
+                    numbers.Count.Should().Be(3);
+                    numbers.Count().Should().BePositive();
+                }
+            }
+            """);
+
+    /// <summary>
+    /// Count-then-index through a repeated lookup reads the collection from two calls, so it is
+    /// not one collection to compare against an expected array.
+    /// </summary>
+    [Fact]
+    public Task SilentOnCountThenIndexThroughARepeatedLookup() =>
+        Verify.Silent(
+            """
+            public class Repository
+            {
+                public PagedResult Find(int id) => new PagedResult();
+            }
+
+            public class RepositoryTests
+            {
+                public void Contents(Repository repository)
+                {
+                    repository.Find(1).Items.Should().HaveCount(2);
+                    repository.Find(1).Items[0].Name.Should().Be("a");
+                }
+            }
+            """);
 }

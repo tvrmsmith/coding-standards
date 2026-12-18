@@ -387,6 +387,20 @@ func TestParseLogRunRejectsBadArgv(t *testing.T) {
 	}
 }
 
+// --lang is checked against langOfFinding itself, so a language the table
+// drops is refused at parse time rather than logged with no findings.
+func TestParseLogRunRefusesLangMissingFromTable(t *testing.T) {
+	findingLang := langOfFinding["dotnet"]
+	delete(langOfFinding, "dotnet")
+	t.Cleanup(func() { langOfFinding["dotnet"] = findingLang })
+
+	_, err := Parse([]string{"log-run", "--mode", "staged", "--status", "0", "--kept", "/k", "--lang", "dotnet"})
+	var ue *UsageError
+	if !errors.As(err, &ue) {
+		t.Fatalf("got %T (%v), want *UsageError", err, err)
+	}
+}
+
 func TestParseFilterKept(t *testing.T) {
 	cmd, err := Parse([]string{"--staged", "--kept", "/k"})
 	if err != nil {
