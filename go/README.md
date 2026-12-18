@@ -28,7 +28,7 @@ plugin/
     testdata/src/                    # the fixtures, and a stand-in testify to resolve against
 test/
   cases_test.go                      # every enabled linter must report in fixtures/
-  fixtures/                          # one deliberate violation per enabled linter, plus a gosec one inside a _test.go
+  fixtures/                          # its own module: one deliberate violation per enabled linter, plus a gosec one inside a _test.go
   smoke/                             # its own module: one violation, for build.sh and bootstrap
 bin/                                 # generated; gitignored
 ```
@@ -466,8 +466,9 @@ fixture fails rather than passing quietly. It has already earned itself once: it
 `sqlclosecheck` behind `rowserrcheck`, because each pair reports on the same line. Being
 enabled and being silent look identical from outside.
 
-`go test ./...` is wrong in `test/`: the fixtures are deliberate violations, and the `printf`
-one fails the vet pass `go test` runs over the package. Only the module root package is a suite.
+`test/fixtures` is a module of its own, because its files are deliberate violations: the `printf`
+one fails the vet pass `go test` runs. So `go test ./...` in `test/` never reaches them, and
+`cases_test.go` runs the binary from inside `fixtures/`.
 
 The plugin module requires Go 1.26, which is what `golang.org/x/tools` requires; the toolchain
 line in `go.mod` lets an older `go` fetch it.
