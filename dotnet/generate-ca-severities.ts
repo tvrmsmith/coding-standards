@@ -45,6 +45,19 @@ const scope = join(dotnetRoot, 'src/Tvrmsmith.Analyzers/local/tvrmsmith-scope-ch
 const sonarConfig = join(dotnetRoot, 'src/Tvrmsmith.Analyzers/config/Tvrmsmith.Sonar.globalconfig')
 const sonarRule = 'S3776'
 
+type SarifRule = {
+  id: string
+  defaultConfiguration?: { enabled?: boolean; level?: string }
+  shortDescription?: { text?: string }
+  fullDescription?: { text?: string }
+}
+
+type Sarif = {
+  runs: { tool: { driver: { rules?: SarifRule[] }; extensions?: { rules?: SarifRule[] }[] } }[]
+}
+
+type QuietRule = { why: 'note' | 'disabled'; text: string }
+
 /**
  * Ids this package owns, plus the four that exist only because we injected at all.
  *
@@ -135,7 +148,7 @@ function probeSdk() {
 
     const rules = rulesIn(join(dir, 'rules.sarif'))
 
-    const quiet = new Map()
+    const quiet = new Map<string, QuietRule>()
     for (const rule of rules) {
       if (!rule.id.startsWith('CA')) continue
       const { enabled = true, level = 'warning' } = rule.defaultConfiguration ?? {}
@@ -152,8 +165,8 @@ function probeSdk() {
   }
 }
 
-function rulesIn(sarifPath) {
-  const sarif = JSON.parse(readFileSync(sarifPath, 'utf8'))
+function rulesIn(sarifPath: string) {
+  const sarif: Sarif = JSON.parse(readFileSync(sarifPath, 'utf8'))
   return sarif.runs.flatMap((run) => [
     ...(run.tool.driver.rules ?? []),
     ...(run.tool.extensions ?? []).flatMap((e) => e.rules ?? []),
@@ -182,7 +195,7 @@ function probeSonar() {
     execFileSync('dotnet', ['build', '-v', 'q', '--nologo'], { cwd: dir, stdio: 'pipe' })
 
     const ids = new Set(rulesIn(join(dir, 'rules.sarif')).map((rule) => rule.id))
-    return [...ids].filter((id) => /^S\d+$/.test(id) && id !== sonarRule).sort((a, b) => a.slice(1) - b.slice(1))
+    return [...ids].filter((id) => /^S\d+$/.test(id) && id !== sonarRule).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -192,15 +205,15 @@ const quietByDefault = probeSdk()
 const sonarMuted = probeSonar()
 const enabled = [...quietByDefault.keys()].filter((id) => !(id in excluded)).sort()
 const skipped = Object.keys(excluded).filter((id) => !quietByDefault.has(id))
-const raisedFrom = (why) => enabled.filter((id) => quietByDefault.get(id).why === why).length
+const raisedFrom = (why: QuietRule['why']) => enabled.filter((id) => quietByDefault.get(id)!.why === why).length
 
 const START = '# --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.ts) ---'
 const END = '# --- END generated: built-in CA severities ---'
 
 function severityBlock() {
-  const byReason = []
+  const byReason: string[] = []
   for (const id of enabled) {
-    byReason.push(`# ${id} ${quietByDefault.get(id).text}\ndotnet_diagnostic.${id}.severity = warning`)
+    byReason.push(`# ${id} ${quietByDefault.get(id)!.text}\ndotnet_diagnostic.${id}.severity = warning`)
   }
 
   return [
@@ -260,11 +273,11 @@ function sonarFile() {
   ].join('\n')
 }
 
-function readOrEmpty(path) {
+function readOrEmpty(path: string) {
   return existsSync(path) ? readFileSync(path, 'utf8') : ''
 }
 
-function replaceBetween(text, start, end, body) {
+function replaceBetween(text: string, start: string, end: string, body: string) {
   const from = text.indexOf(start)
   if (from === -1) return `${text.trimEnd()}\n\n${body}\n`
   const to = text.indexOf(end, from)
@@ -274,7 +287,7 @@ function replaceBetween(text, start, end, body) {
 
 const allIds = [...ours, ...enabled]
 
-const edits = [
+const edits: [string, string][] = [
   [config, replaceBetween(readFileSync(config, 'utf8'), START, END, severityBlock())],
   [
     props,

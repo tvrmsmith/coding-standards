@@ -23,11 +23,11 @@ console.log(config.some((entry) => entry?.name === 'tvrmsmith/typed/typescript')
 `
 
 /**
- * @param {string} eslintConfig source of the package's own `eslint.config.js`
- * @param {Record<string, string>} env extra environment for the child
- * @returns {boolean} whether the wrapper included the typed layer
+ * @param eslintConfig source of the package's own `eslint.config.js`
+ * @param env extra environment for the child
+ * @returns whether the wrapper included the typed layer
  */
-function typedLayerOn(eslintConfig, env = {}) {
+function typedLayerOn(eslintConfig: string, env: Record<string, string> = {}): boolean {
   const pkg = mkdtempSync(join(realpathSync(tmpdir()), 'tvrmsmith-layer-'))
   writeFileSync(join(pkg, 'eslint.config.js'), eslintConfig)
   const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', PROBE], {

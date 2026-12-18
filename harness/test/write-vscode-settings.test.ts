@@ -15,8 +15,16 @@ const harness = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..')
 const script = join(harness, 'write-vscode-settings.ts')
 const layer = join(harness, 'eslint-layer.js')
 
-/** @param {string | null} existing raw contents of a pre-existing settings.json */
-function run(existing, packages = ['src/a', 'src/b']) {
+type Settings = {
+  'eslint.options': {
+    overrideConfigFile?: string
+    overrideConfig?: { rules: Record<string, unknown> }
+  }
+  [key: string]: unknown
+}
+
+/** @param existing raw contents of a pre-existing settings.json */
+function run(existing: string | null, packages = ['src/a', 'src/b']): Settings {
   const repo = mkdtempSync(join(realpathSync(tmpdir()), 'tvrmsmith-editor-'))
   try {
     if (existing !== null) {
@@ -63,7 +71,7 @@ test('keeps any other overrideConfig rule the user set by hand', () => {
       },
     }),
   )
-  assert.deepEqual(settings['eslint.options'].overrideConfig.rules, { 'no-debugger': 'error' })
+  assert.deepEqual(settings['eslint.options'].overrideConfig!.rules, { 'no-debugger': 'error' })
 })
 
 test('preserves unrelated settings and tolerates JSONC comments', () => {

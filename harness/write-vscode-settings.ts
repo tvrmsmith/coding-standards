@@ -45,6 +45,17 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+type EslintOptions = {
+  overrideConfigFile?: string
+  overrideConfig?: { rules?: Record<string, unknown>; [key: string]: unknown }
+  [key: string]: unknown
+}
+
+type Settings = {
+  'eslint.options'?: EslintOptions
+  [key: string]: unknown
+}
+
 const [repoRoot, ...packageDirs] = process.argv.slice(2)
 if (!repoRoot || packageDirs.length === 0) {
   console.error('usage: write-vscode-settings.ts <repo-root> <package-dir>...')
@@ -58,7 +69,7 @@ const layerPath = join(realpathSync(dirname(fileURLToPath(import.meta.url))), 'e
 const settingsPath = join(repoRoot, '.vscode', 'settings.json')
 
 /** `.vscode/settings.json` is JSONC in VS Code, so read it tolerantly. */
-function readExisting() {
+function readExisting(): Settings {
   if (!existsSync(settingsPath)) return {}
   const raw = readFileSync(settingsPath, 'utf8')
   const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
@@ -68,7 +79,7 @@ function readExisting() {
 
 const settings = readExisting()
 
-const options = { ...(settings['eslint.options'] ?? {}) }
+const options: EslintOptions = { ...(settings['eslint.options'] ?? {}) }
 options.overrideConfigFile = layerPath
 
 // Clean up after the core-rule-only layer this replaced: its hand-copied A4/D11 selectors
@@ -90,12 +101,13 @@ settings['eslint.useFlatConfig'] = true
 // Without these the extension runs ESLint from the workspace root: flat-config packages
 // would find no config at all (flat config does not cascade), and legacy ones would be
 // linted from the wrong cwd. `changeProcessCWD` is what `eslint-layer.js` reads.
-settings['eslint.workingDirectories'] = packageDirs
+const workingDirectories = packageDirs
   .map((dir) => `./${relative(repoRoot, resolve(dir))}`)
   .sort()
   .map((directory) => ({ directory, changeProcessCWD: true }))
+settings['eslint.workingDirectories'] = workingDirectories
 
 mkdirSync(dirname(settingsPath), { recursive: true })
 writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`)
-console.log(`wrote ${settingsPath} (${settings['eslint.workingDirectories'].length} working directories)`)
+console.log(`wrote ${settingsPath} (${workingDirectories.length} working directories)`)
 console.log(`  overrideConfigFile: ${layerPath}`)

@@ -28,7 +28,19 @@ const missing = [['dotnet', '--version'], ['go', 'version']].find(
   ([cmd, ...args]) => spawnSync(cmd, args, { stdio: 'ignore' }).status !== 0,
 )?.[0]
 
-function git(cwd, ...args) {
+type RunLogLine = {
+  ts: number
+  findings: Record<string, number>
+  repo: string
+  branch: string
+  head: string
+  lang: string
+  mode: string
+  gate: boolean
+  blocked: boolean
+}
+
+function git(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' })
 }
 
@@ -75,16 +87,18 @@ function fixture() {
   }
 }
 
+type Fixture = ReturnType<typeof fixture>
+
 /** Every line lint-changed has appended to the fixture's run log, parsed. */
-function runLog(f) {
+function runLog(f: Fixture): RunLogLine[] {
   const path = join(f.root, 'state/coding-standards/lint-runs.jsonl')
   return existsSync(path)
     ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     : []
 }
 
-/** Runs the script over the staged change. @returns {{ status: number, stdout: string, stderr: string }} */
-function lint(f) {
+/** Runs the script over the staged change. */
+function lint(f: Fixture): { status: number | null; stdout: string; stderr: string } {
   const result = spawnSync(script, ['--only', 'dotnet', '--staged'], {
     cwd: f.repo,
     encoding: 'utf8',

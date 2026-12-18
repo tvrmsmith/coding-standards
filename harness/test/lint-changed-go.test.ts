@@ -23,7 +23,22 @@ const script = join(harness, 'lint-changed.sh')
 const noGo = spawnSync('go', ['version'], { stdio: 'ignore' }).status !== 0
 const skip = noGo && 'no go on PATH'
 
-function git(cwd, ...args) {
+type Env = Record<string, string | undefined>
+type Captured = { status: number | null; stdout: string; stderr: string }
+
+type RunLogLine = {
+  ts: number
+  findings: Record<string, number>
+  repo: string
+  branch: string
+  head: string
+  lang: string
+  mode: string
+  gate: boolean
+  blocked: boolean
+}
+
+function git(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' })
 }
 
@@ -149,16 +164,18 @@ function fixture() {
  */
 const neutralised = { TVRMSMITH_REGISTRY_KEY: undefined, TVRMSMITH_GOLANGCI_CONFIG: undefined }
 
-const runLogPath = (root) => join(root, 'state/coding-standards/lint-runs.jsonl')
+type Fixture = ReturnType<typeof fixture>
+
+const runLogPath = (root: string) => join(root, 'state/coding-standards/lint-runs.jsonl')
 
 /** Every line lint-changed has appended to the fixture's run log, parsed. */
-function runLog({ root }) {
+function runLog({ root }: Fixture): RunLogLine[] {
   return existsSync(runLogPath(root))
     ? readFileSync(runLogPath(root), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     : []
 }
 
-function lintEnv({ root, registry, stub }, env) {
+function lintEnv({ root, registry, stub }: Fixture, env: Env) {
   return {
     ...process.env,
     ...neutralised,
@@ -174,8 +191,7 @@ function lintEnv({ root, registry, stub }, env) {
   }
 }
 
-/** @returns {{ status: number, stdout: string, stderr: string }} */
-function lint(cwd, f, env = {}, args = ['--since', 'HEAD']) {
+function lint(cwd: string, f: Fixture, env: Env = {}, args = ['--since', 'HEAD']): Captured {
   const result = spawnSync(script, ['--only', 'go', ...args], {
     cwd,
     encoding: 'utf8',
@@ -186,11 +202,12 @@ function lint(cwd, f, env = {}, args = ['--since', 'HEAD']) {
 }
 
 /** {@link lint}, without blocking, so two runs can be in flight at once. */
-function lintAsync(cwd, f, env = {}) {
-  return new Promise((resolve, reject) => {
+function lintAsync(cwd: string, f: Fixture, env: Env = {}) {
+  return new Promise<Captured>((resolve, reject) => {
     execFile(script, ['--only', 'go', '--since', 'HEAD'], { cwd, encoding: 'utf8', env: lintEnv(f, env) }, (error, stdout, stderr) => {
-      if (error && typeof error.code !== 'number') reject(error)
-      else resolve({ status: error ? error.code : 0, stdout, stderr })
+      if (!error) resolve({ status: 0, stdout, stderr })
+      else if (typeof error.code === 'number') resolve({ status: error.code, stdout, stderr })
+      else reject(error)
     })
   })
 }
@@ -200,7 +217,7 @@ function lintAsync(cwd, f, env = {}) {
  * `--git-common-dir` names it rather than anything in the registry. Stands in for the detached
  * worktree of the daemon's bare gate repo that a no-mistakes run lints in.
  */
-function detachedCheckout(f) {
+function detachedCheckout(f: Fixture) {
   const elsewhere = join(f.root, 'gate-worktree')
   git(f.root, 'init', '--quiet', '--initial-branch=main', elsewhere)
   git(elsewhere, 'config', 'user.email', 'test@example.com')
@@ -323,7 +340,7 @@ test('a failed module lookup fails the gate', { skip }, () => {
  * changed set is empty and the branch reports nothing whatever the registry said, and without the
  * status an exit 1 with empty stdout would read as a skip.
  */
-function assertSkipped(result) {
+function assertSkipped(result: Captured) {
   const { status, stdout, stderr } = result
   assert.equal(status, 0, `expected a clean skip\nstdout:\n${stdout}\nstderr:\n${stderr}`)
   assert.doesNotMatch(stdout, /stub finding/)
@@ -371,8 +388,10 @@ test('a registered repository is linted', { skip }, () => {
   }
 })
 
+type StubEnvironment = { GOGC?: string; GOMAXPROCS?: string; nice: number }
+
 /** The environment and niceness the stub linter ran with, for a changed registered repo. */
-function linterEnvironment(env) {
+function linterEnvironment(env: Env): StubEnvironment {
   const f = fixture()
   try {
     writeFileSync(f.registry, `${f.repo}\n`)

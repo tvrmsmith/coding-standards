@@ -19,11 +19,10 @@ const module = 'github.com/tvrmsmith/coding-standards'
 const skip = spawnSync('go', ['version'], { stdio: 'ignore' }).status !== 0 && 'no go on PATH'
 
 /**
- * @param {string} unit
- * @param {string[]} files the changed paths no-mistakes lists
- * @param {number} count the changed-file count, larger than `files` when the list was dropped
+ * @param files the changed paths no-mistakes lists
+ * @param count the changed-file count, larger than `files` when the list was dropped
  */
-function select(unit, files, count = files.length) {
+function select(unit: string, files: string[], count: number = files.length) {
   const out = execFileSync(script, ['select', unit], {
     cwd: repo,
     encoding: 'utf8',
@@ -36,7 +35,7 @@ function select(unit, files, count = files.length) {
   return out.split('\n').filter(Boolean)
 }
 
-const pkg = (/** @type {string} */ path) => `${module}/${path}`
+const pkg = (path: string) => `${module}/${path}`
 
 test('a dropped changed list selects the whole module', { skip }, () => {
   assert.deepEqual(select('gate', [], 3), ['./...'])

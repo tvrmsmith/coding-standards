@@ -40,12 +40,15 @@ const harness = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..')
 const noGo = spawnSync('go', ['version'], { stdio: 'ignore' }).status !== 0
 const skip = noGo && 'no go on PATH'
 
-function git(cwd, ...args) {
+type Env = Record<string, string | undefined>
+type Captured = { status: number | null; stdout: string; stderr: string }
+
+function git(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' })
 }
 
 /** A repository with one commit, ready for `--since HEAD` to see a worktree edit. */
-function repository(prefix) {
+function repository(prefix: string) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), prefix))
   const repo = join(root, 'repo')
   mkdirSync(repo)
@@ -56,7 +59,7 @@ function repository(prefix) {
   return { root, repo, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }
 
-function executable(path, body) {
+function executable(path: string, body: string) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, body)
   chmodSync(path, 0o755)
@@ -69,14 +72,14 @@ function executable(path, body) {
  * dies at 127 long before the check under test. Shadowing one name leaves everything else
  * reachable, so the case runs the same with the SDK installed and without it.
  *
- * @returns {string} the directory, ready to hand to a child as PATH
+ * @returns the directory, ready to hand to a child as PATH
  */
-function pathWithout(dir, command) {
+function pathWithout(dir: string, command: string): string {
   mkdirSync(dir, { recursive: true })
   const taken = new Set([command])
   for (const entry of (process.env.PATH ?? '').split(delimiter)) {
     if (!entry) continue
-    let names = []
+    let names: string[] = []
     try {
       names = readdirSync(entry)
     } catch {
@@ -91,7 +94,7 @@ function pathWithout(dir, command) {
   return dir
 }
 
-function commitAll(repo) {
+function commitAll(repo: string) {
   git(repo, 'add', '-A')
   git(repo, 'commit', '--quiet', '-m', 'initial')
 }
@@ -129,10 +132,8 @@ const neutralised = {
  * Both streams and the status. stderr is where every diagnostic goes, and exit 1 is the code the
  * script shares between a bad argument, an unresolvable ref and a branch that could not run, so a
  * case asserting the status alone would pass on a failure it never meant to provoke.
- *
- * @returns {{ status: number, stdout: string, stderr: string }}
  */
-function capture(cwd, args, env) {
+function capture(cwd: string, args: string[], env?: Env): Captured {
   const result = spawnSync(join(harness, 'lint-changed.sh'), args, {
     cwd,
     encoding: 'utf8',
@@ -143,8 +144,8 @@ function capture(cwd, args, env) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-/** @returns {string} stdout only, so a case can assert on what the flag promises to emit. */
-function run(cwd, args, env) {
+/** @returns stdout only, so a case can assert on what the flag promises to emit. */
+function run(cwd: string, args: string[], env?: Env): string {
   const { status, stdout, stderr } = capture(cwd, args, env)
   assert.equal(status, 0, `lint-changed.sh exited ${status}\n${stderr}`)
   return stdout
@@ -188,7 +189,7 @@ process.exit(1)
 `
 
 /** The porcelain line the stub above produces for a file, once the branch has filtered it. */
-const eslintPorcelain = (file) => `${file}:1:7: no-unused-vars: 'a' is assigned a value but never used.\n`
+const eslintPorcelain = (file: string) => `${file}:1:7: no-unused-vars: 'a' is assigned a value but never used.\n`
 
 describe('the TypeScript branch', () => {
   /** A package whose ESLint is the stub above, with its one source line changed. */
@@ -257,6 +258,15 @@ describe('the TypeScript branch', () => {
   })
 })
 
+type GolangciIssue = {
+  file: string
+  linter: string
+  text: string
+  line: number
+  column: number
+  wanted?: string
+}
+
 /**
  * Stands in for the personal golangci-lint binary. It writes golangci's own JSON to the file named
  * by `--output.json.path`, holding one issue at `file`. Given `wanted`, it holds that issue only
@@ -271,7 +281,7 @@ describe('the TypeScript branch', () => {
  * `file` is absolute because go.sh runs the linter with --path-mode abs, and baked in from the
  * fixture rather than derived from `$PWD`, which is the module directory and so differs per shape.
  */
-function golangciStub({ file, linter, text, line, column, wanted }) {
+function golangciStub({ file, linter, text, line, column, wanted }: GolangciIssue) {
   const issue =
     `{"FromLinter":"${linter}","Text":"${text}",` +
     `"Pos":{"Filename":"${file}","Line":${line},"Column":${column}}}`
@@ -299,9 +309,8 @@ printf '{"Issues":[%s]}\\n' "$issues" >"$out"
 describe('the Go branch', () => {
   /** A module whose golangci-lint is the stub above, with its line 3 changed. */
   function fixture() {
-    const f = repository('tvrmsmith-lint-go-')
-    f.registry = join(f.root, 'registry')
-    f.gcl = join(f.root, 'stub-gcl')
+    const base = repository('tvrmsmith-lint-go-')
+    const f = { ...base, registry: join(base.root, 'registry'), gcl: join(base.root, 'stub-gcl') }
     writeFileSync(join(f.repo, 'go.mod'), 'module example.test\n\ngo 1.26.0\n')
     writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() {}\n')
     commitAll(f.repo)
@@ -320,7 +329,7 @@ describe('the Go branch', () => {
     return f
   }
 
-  const env = (f) => ({ TVRMSMITH_GO_REPOS: f.registry, TVRMSMITH_GCL: f.gcl })
+  const env = (f: ReturnType<typeof fixture>) => ({ TVRMSMITH_GO_REPOS: f.registry, TVRMSMITH_GCL: f.gcl })
 
   test('a finding on a changed line reaches stdout as one porcelain line', { skip }, () => {
     const f = fixture()
@@ -370,9 +379,8 @@ describe('one invocation, every language the repo is wired for', () => {
    * one thing the branches do not decide for themselves.
    */
   function fixture({ gclExit = 0 } = {}) {
-    const f = repository('tvrmsmith-dispatch-')
-    f.registry = join(f.root, 'registry')
-    f.gcl = join(f.root, 'stub-gcl')
+    const base = repository('tvrmsmith-dispatch-')
+    const f = { ...base, registry: join(base.root, 'registry'), gcl: join(base.root, 'stub-gcl') }
 
     writeFileSync(join(f.repo, 'eslint.config.js'), 'export default []\n')
     writeFileSync(join(f.repo, 'go.mod'), 'module example.test\n\ngo 1.26.0\n')
@@ -398,10 +406,25 @@ describe('one invocation, every language the repo is wired for', () => {
     return f
   }
 
+  type Fixture = ReturnType<typeof fixture>
+
+  type RunLogLine = {
+    lang: string
+    findings: Record<string, number>
+    blocked: boolean
+    mode: string
+    ts: number
+    head: string
+  }
+
+  type Finding = { language: string; path: string; rule: string }
+
+  type WaiverRecord = { kind: string; id: string }
+
   /** stdout for a run where both branches report, in the order lint-changed.sh runs them. */
   const bothPorcelain = eslintPorcelain('main.ts') + 'main.go:3:1: gorule: go finding\n'
 
-  const env = (f) => ({ TVRMSMITH_GO_REPOS: f.registry, TVRMSMITH_GCL: f.gcl })
+  const env = (f: ReturnType<typeof fixture>) => ({ TVRMSMITH_GO_REPOS: f.registry, TVRMSMITH_GCL: f.gcl })
 
   test('no --only reports TypeScript and Go from a single call', { skip }, () => {
     const f = fixture()
@@ -493,13 +516,13 @@ describe('one invocation, every language the repo is wired for', () => {
 
   describe('the run log', () => {
     /** Each case gets its own state dir, so a line it reads is one only it wrote. */
-    const logEnv = (f) => ({ ...env(f), XDG_STATE_HOME: join(f.root, 'state') })
-    const logPath = (f) => join(f.root, 'state/coding-standards/lint-runs.jsonl')
-    const runLog = (f) =>
+    const logEnv = (f: Fixture) => ({ ...env(f), XDG_STATE_HOME: join(f.root, 'state') })
+    const logPath = (f: Fixture) => join(f.root, 'state/coding-standards/lint-runs.jsonl')
+    const runLog = (f: Fixture): RunLogLine[] =>
       existsSync(logPath(f))
         ? readFileSync(logPath(f), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
         : []
-    const withOrigin = (f) => {
+    const withOrigin = (f: Fixture) => {
       git(f.repo, 'remote', 'add', 'origin', 'https://example.test/fixture.git')
       return f
     }
@@ -670,7 +693,7 @@ describe('one invocation, every language the repo is wired for', () => {
      * A waiver log of the fixture's own, rather than the file-wide one, because a waiver these
      * cases leave unspent would still match the same finding in every later fixture.
      */
-    function waivers(f, ...findings) {
+    function waivers(f: Fixture, ...findings: Finding[]) {
       const log = join(f.root, 'waivers.jsonl')
       const lines = findings.map(({ language, path, rule }) =>
         JSON.stringify({ kind: 'waiver', id: `${language}-waiver`, language, path, rule, reason: 'test' }),
@@ -684,7 +707,7 @@ describe('one invocation, every language the repo is wired for', () => {
      * fixture's own: the shape a no-mistakes run sees in a detached worktree whose index tree
      * differs from the tree the commit spent the waiver against.
      */
-    function waiversSpentElsewhere(f, ...findings) {
+    function waiversSpentElsewhere(f: Fixture, ...findings: Finding[]) {
       const log = join(f.root, 'waivers.jsonl')
       const ids = findings.map(({ language }) => `${language}-waiver`)
       const waiverLines = findings.map(({ language, path, rule }, i) =>
@@ -697,15 +720,15 @@ describe('one invocation, every language the repo is wired for', () => {
       return log
     }
 
-    /** @returns {object[]} every record in the log, in the order they were written */
-    const records = (log) =>
+    /** @returns every record in the log, in the order they were written */
+    const records = (log: string): WaiverRecord[] =>
       readFileSync(log, 'utf8')
         .split('\n')
         .filter(Boolean)
         .map((line) => JSON.parse(line))
 
     /** The pre-commit hook's run, the only one that spends: every change staged, disk matching. */
-    function staged(f) {
+    function staged(f: Fixture) {
       git(f.repo, 'add', 'main.ts', 'main.go')
       return f
     }
@@ -776,7 +799,7 @@ describe('one invocation, every language the repo is wired for', () => {
     for (const [name, args] of [
       ['a clean --since run', ['--since', 'HEAD']],
       ['a clean --files run', ['--files', 'main.ts', 'main.go']],
-    ]) {
+    ] satisfies [string, string[]][]) {
       test(`${name} passes on its waivers and spends none`, { skip }, () => {
         // Neither run is a commit, so a waiver it matches lets the finding through and stays for
         // the commit that follows.
@@ -1077,7 +1100,7 @@ describe('the changed-line filter every branch shares', () => {
 
 describe('--staged during an uncommitted merge', () => {
   /** An ESLint stand-in that reports its argv on stderr, so a case can see which files reached it. */
-  function mergeRepository(prefix) {
+  function mergeRepository(prefix: string) {
     const f = repository(prefix)
     writeFileSync(join(f.repo, 'eslint.config.js'), 'export default []\n')
     writeFileSync(join(f.repo, '.gitignore'), 'node_modules\n')
@@ -1094,7 +1117,7 @@ describe('--staged during an uncommitted merge', () => {
   }
 
   /** Starts the merge of `incoming` and proves it stopped on a conflict with MERGE_HEAD in place. */
-  function mergeIncoming(repo) {
+  function mergeIncoming(repo: string) {
     const merge = spawnSync('git', ['merge', '--quiet', '--no-commit', '--no-ff', 'incoming'], {
       cwd: repo,
       encoding: 'utf8',
@@ -1139,7 +1162,7 @@ describe('--staged during an uncommitted merge', () => {
   // unless rename detection is off.
   test('lints a conflict resolved in a file the branch renamed', { skip }, () => {
     const f = mergeRepository('tvrmsmith-merge-rename-')
-    const body = (value) =>
+    const body = (value: number) =>
       ['export const a = 1', 'export const b = 2', 'export const c = 3', `export const d = ${value}`, ''].join('\n')
     try {
       writeFileSync(join(f.repo, 'before.ts'), body(1))

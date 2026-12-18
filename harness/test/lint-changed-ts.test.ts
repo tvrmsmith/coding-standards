@@ -23,7 +23,22 @@ const script = join(harness, 'lint-changed.sh')
 const noGo = spawnSync('go', ['version'], { stdio: 'ignore' }).status !== 0
 const skip = noGo && 'no go on PATH'
 
-function git(cwd, ...args) {
+type Env = Record<string, string | undefined>
+type Captured = { status: number | null; stdout: string; stderr: string }
+
+type RunLogLine = {
+  ts: number
+  findings: Record<string, number>
+  repo: string
+  branch: string
+  head: string
+  lang: string
+  mode: string
+  gate: boolean
+  blocked: boolean
+}
+
+function git(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' })
 }
 
@@ -117,7 +132,7 @@ function fixture() {
   return { root, repo, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }
 
-function installStub(dir) {
+function installStub(dir: string) {
   const bin = join(dir, 'node_modules/.bin')
   mkdirSync(bin, { recursive: true })
   // .mjs, so node reads the stub as a module whatever the package.json above it says.
@@ -128,20 +143,25 @@ function installStub(dir) {
 }
 
 /** Touch line 3, the line the stub's default position falls on. */
-function touchLineThree(repo, file = 'src/a.js') {
+function touchLineThree(repo: string, file = 'src/a.js') {
   writeFileSync(join(repo, file), 'export const a = 1\nexport const b = 2\nconst x = 4\n')
 }
 
+type Fixture = ReturnType<typeof fixture>
+
 /** Every line lint-changed has appended to the fixture's run log, parsed. */
-function runLog(f) {
+function runLog(f: Fixture): RunLogLine[] {
   const path = join(f.root, 'state/coding-standards/lint-runs.jsonl')
   return existsSync(path)
     ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
     : []
 }
 
-/** @returns {{ status: number, stdout: string, stderr: string }} */
-function lint(cwd, f, { args = ['--since', 'HEAD'], env = {} } = {}) {
+function lint(
+  cwd: string,
+  f: Fixture,
+  { args = ['--since', 'HEAD'], env = {} }: { args?: string[]; env?: Env } = {},
+): Captured {
   const result = spawnSync(script, ['--only', 'ts', ...args], {
     cwd,
     encoding: 'utf8',

@@ -22,8 +22,13 @@ const harness = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..')
 const props = join(harness, 'errorlog.props')
 const noDotnet = spawnSync('dotnet', ['--version'], { stdio: 'ignore' }).status !== 0
 
+type SarifReport = {
+  version: string
+  runs: { results: { ruleId: string; message: { text: unknown } }[] }[]
+}
+
 /** Builds a project with the given frameworks and returns the reports by file name. */
-function build(frameworks) {
+function build(frameworks: string[]) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'tvrmsmith-errorlog-'))
   try {
     const element = frameworks.length > 1 ? 'TargetFrameworks' : 'TargetFramework'
@@ -42,7 +47,7 @@ function build(frameworks) {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
 
-    const reports = {}
+    const reports: Record<string, SarifReport> = {}
     for (const name of readdirSync(root).filter((n) => n.endsWith('.sarif'))) {
       reports[name] = JSON.parse(readFileSync(join(root, name), 'utf8'))
     }
@@ -65,6 +70,6 @@ describe('errorlog.props', () => {
     // The 2.1 message shape, which is what 1.0.0 fails on: a string there is the malformed-JSON
     // error the filter reported against every real build.
     const result = report.runs[0].results.find((r) => r.ruleId === 'CS0219')
-    assert.equal(typeof result.message.text, 'string')
+    assert.equal(typeof result!.message.text, 'string')
   })
 })

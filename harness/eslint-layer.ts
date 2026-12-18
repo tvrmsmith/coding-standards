@@ -36,6 +36,22 @@ import js from '@eslint/js'
 import tvrmsmith from 'eslint-config-tvrmsmith'
 import typed from 'eslint-config-tvrmsmith/typed'
 
+type ParserOptions = {
+  projectService?: unknown
+  project?: unknown
+  EXPERIMENTAL_useProjectService?: unknown
+}
+
+type ConfigEntry = {
+  files?: unknown
+  plugins?: Record<string, unknown>
+  rules?: Record<string, unknown>
+  languageOptions?: { parserOptions?: ParserOptions }
+  parserOptions?: ParserOptions
+}
+
+type LegacyConfig = Parameters<FlatCompat['config']>[0]
+
 const cwd = process.cwd()
 const debug = process.env.TVRMSMITH_ESLINT_DEBUG === '1'
 
@@ -57,8 +73,7 @@ const LEGACY_CONFIG_NAMES = [
   '.eslintrc',
 ]
 
-/** @param {string[]} names */
-function findConfig(names) {
+function findConfig(names: string[]) {
   for (const name of names) {
     const path = resolve(cwd, name)
     if (existsSync(path)) return path
@@ -67,7 +82,7 @@ function findConfig(names) {
 }
 
 /** JSON with comments — `.eslintrc.json` is JSONC by ESLint's own reader. */
-function parseJsonc(source) {
+function parseJsonc(source: string): LegacyConfig {
   const stripped = source
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
@@ -77,7 +92,7 @@ function parseJsonc(source) {
 async function loadPackageConfig() {
   const flatPath = findConfig(FLAT_CONFIG_NAMES)
   if (flatPath) {
-    const mod = await import(pathToFileURL(flatPath).href)
+    const mod: { default?: ConfigEntry | ConfigEntry[] } = await import(pathToFileURL(flatPath).href)
     const exported = mod.default ?? []
     if (debug) console.error(`[tvrmsmith] flat config: ${flatPath}`)
     return { format: 'flat', path: flatPath, config: Array.isArray(exported) ? exported : [exported] }
@@ -96,7 +111,7 @@ async function loadPackageConfig() {
     )
   }
 
-  const raw = legacyPath.endsWith('.json') || legacyPath.endsWith('.eslintrc')
+  const raw: LegacyConfig = legacyPath.endsWith('.json') || legacyPath.endsWith('.eslintrc')
     ? parseJsonc(readFileSync(legacyPath, 'utf8'))
     : createRequire(join(cwd, 'noop.cjs'))(legacyPath)
 
@@ -122,7 +137,7 @@ async function loadPackageConfig() {
  * would fire noisily if those selectors were re-scoped onto tests. So the pass-through restores
  * nothing and costs false positives. This warns instead of guessing.
  */
-function warnOnRestrictedSyntaxCollision(packageConfig) {
+function warnOnRestrictedSyntaxCollision(packageConfig: ConfigEntry[]) {
   const collides = packageConfig.some(
     (entry) => entry?.rules?.['no-restricted-syntax'] !== undefined && entry.files === undefined,
   )
@@ -154,8 +169,8 @@ function warnOnRestrictedSyntaxCollision(packageConfig) {
  * `tvrmsmith-testing-library/prefer-screen-queries` is the personal layer;
  * `testing-library/prefer-screen-queries` is the package's own config.
  */
-function namespacePreset(configs) {
-  const rename = (plugin) =>
+function namespacePreset(configs: ConfigEntry[]) {
+  const rename = (plugin: string) =>
     plugin === 'tvrmsmith' ? plugin : `tvrmsmith-${plugin.replace(/^@/, '').replace(/\//g, '-')}`
 
   return configs.map((entry) => {
@@ -197,7 +212,7 @@ function namespacePreset(configs) {
  * right failure mode for a detector, but `TVRMSMITH_TYPED_LINT` is there to force the answer
  * either way — `0` to skip the layer in a package that does have a program, `1` to demand it.
  */
-function packageProvidesTypeInfo(packageConfig) {
+function packageProvidesTypeInfo(packageConfig: ConfigEntry[]) {
   return packageConfig.some((entry) => {
     const parserOptions = entry?.languageOptions?.parserOptions ?? entry?.parserOptions
     if (!parserOptions) return false
