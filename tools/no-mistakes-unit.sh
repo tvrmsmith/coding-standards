@@ -10,9 +10,10 @@
 #
 # select prints the packages `root <directory>` would test, one per line, and runs nothing.
 #
-# The step refuses a green exit that proves nothing, so every unit writes a Cobertura or LCOV
-# profile and a JUnit or TRX report into $NO_MISTAKES_COVERAGE_DIR. Before this file existed the
-# step's agent wrote a new command every run, and each improvised one failed a different way.
+# The step refuses a green exit that proves nothing, so every unit writes a JUnit or TRX report into
+# $NO_MISTAKES_COVERAGE_DIR, and every unit but harness a Cobertura or LCOV profile beside it. Before
+# this file existed the step's agent wrote a new command every run, and each improvised one failed a
+# different way.
 #
 # Runs from the repository root, where no-mistakes starts every unit command.
 set -euo pipefail
@@ -137,11 +138,17 @@ unit_node() {
   done
   cd "$root/$package"
   pnpm install --frozen-lockfile --prefer-offline
-  node --test --experimental-test-coverage \
-    --test-reporter=spec --test-reporter-destination=stdout \
-    --test-reporter=junit --test-reporter-destination="$out/junit.xml" \
-    --test-reporter=lcov --test-reporter-destination="$out/lcov.info" \
-    test/*.test.js
+  local flags=(
+    --test-reporter=spec --test-reporter-destination=stdout
+    --test-reporter=junit --test-reporter-destination="$out/junit.xml"
+  )
+  # harness's tests drive bash in subprocesses, which node's coverage cannot see, so its profile
+  # would always be empty and the step would refuse it. It reports JUnit only.
+  if [ "$package" != harness ]; then
+    flags+=(--experimental-test-coverage
+      --test-reporter=lcov --test-reporter-destination="$out/lcov.info")
+  fi
+  node --test "${flags[@]}" test/*.test.js
 }
 
 unit=${1:?usage: no-mistakes-unit.sh root|go|dotnet|node|select ...}

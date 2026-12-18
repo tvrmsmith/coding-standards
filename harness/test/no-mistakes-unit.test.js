@@ -5,9 +5,13 @@
  * A wrong selection still exits 0, only with fewer packages tested, so the set itself is pinned.
  * The cases run against this repository's own module, which needs go on PATH, so they skip
  * without it.
+ *
+ * Also which reports a node unit asks node --test for: the step refuses a profile with no data,
+ * which is all harness can write, so harness asks for none while the other node units keep theirs.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -81,4 +85,46 @@ test('changed files outside the unit do not widen its selection', { skip }, () =
     select('internal', ['README.md', 'gate/internal/join/join.go', 'internal/srcpath/b.go']),
     select('internal', ['internal/srcpath/b.go']),
   )
+})
+
+/**
+ * The arguments `node <package>` hands to node --test, read from a stand-in node on PATH, with
+ * pnpm stubbed out, so nothing installs and no suite runs.
+ *
+ * @param {string} pkgDir
+ */
+function nodeTestArgs(pkgDir) {
+  const bin = mkdtempSync(join(tmpdir(), 'no-mistakes-unit-'))
+  try {
+    writeFileSync(join(bin, 'node'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+    writeFileSync(join(bin, 'pnpm'), '#!/bin/sh\n', { mode: 0o755 })
+    const out = execFileSync(script, ['node', pkgDir], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, NO_MISTAKES_COVERAGE_DIR: bin },
+    })
+    return out.split('\n').filter(Boolean)
+  } finally {
+    rmSync(bin, { recursive: true, force: true })
+  }
+}
+
+test('the harness unit reports JUnit and asks for no coverage profile', () => {
+  const args = nodeTestArgs('harness')
+  assert.ok(args.includes('--test-reporter=junit'), `no JUnit report in ${args}`)
+  assert.ok(!args.includes('--experimental-test-coverage'), `coverage asked for in ${args}`)
+  assert.ok(!args.includes('--test-reporter=lcov'), `lcov asked for in ${args}`)
+})
+
+test('the other node units still write an lcov profile beside JUnit', () => {
+  for (const pkgDir of [
+    'packages/eslint-plugin-tvrmsmith',
+    'packages/eslint-config-tvrmsmith',
+    'experiments/guidance-ab',
+  ]) {
+    const args = nodeTestArgs(pkgDir)
+    for (const flag of ['--experimental-test-coverage', '--test-reporter=lcov', '--test-reporter=junit']) {
+      assert.ok(args.includes(flag), `${pkgDir}: ${flag} missing from ${args}`)
+    }
+  }
 })
