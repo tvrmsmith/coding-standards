@@ -11,6 +11,10 @@
 # release alone is not enough: golangci-lint decides which one the binary links. build.sh refuses
 # to build when this version requires a staticcheck release it does not know, which is the prompt
 # to check that release and drop the override or extend its list.
+#
+# build.sh also patches this version's source with patches/golangci-end-position.patch, so its
+# report says where an analyzer's finding ends, and refuses to build when the patch no longer
+# applies. The patch goes once a release reports analysis.Diagnostic.End itself and this pins it.
 version: v2.16.0
 name: tvrmsmith-gcl
 destination: ./bin

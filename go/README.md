@@ -13,7 +13,9 @@ The Claude Code plugin loader ignores this directory.
 ```
 .custom-gcl.yml                      # the pinned golangci-lint version and the plugin source
 golangci.yml                         # the curated config, passed to the target with --config
-build.sh                             # builds bin/tvrmsmith-gcl with the go-tools override, then proves both are in it
+build.sh                             # builds bin/tvrmsmith-gcl with the go-tools override and the end-position patch, then proves all three are in it
+patches/
+  golangci-end-position.patch        # makes golangci-lint report where an analyzer's finding ends
 plugin/
   go.mod
   plugin.go                          # one register.Plugin call per rule
@@ -84,7 +86,9 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 The build is verified rather than trusted. A plugin that failed to register leaves a perfectly
 good binary that silently enables nothing, so `build.sh` finishes by running the binary over
-`test/smoke/`, which holds one deliberate violation, and fails if nothing is reported.
+`test/smoke/`, which holds one deliberate violation, and fails if nothing is reported. That
+violation is an eleven-line comment block, so the same run also fails unless its issue carries the
+`End` the end-position patch adds.
 `help linters` cannot answer the same question: it takes no `--config`, and a custom linter does
 not exist until a config declares it.
 
