@@ -1,3 +1,6 @@
+import type { Rule } from 'eslint'
+import type { Node } from 'estree'
+
 /**
  * Guideline **A1, "Combine assertions on the same object"** (test-best-practices/SKILL.md)
  * — the one guideline in the whole inventory with no off-the-shelf coverage in either
@@ -13,6 +16,8 @@
  * is left alone rather than guessed at. The near-miss cases in the test suite are the
  * specification of that narrowness.
  */
+
+type PropertyPath = { root: string; path: string[] }
 
 /**
  * Matchers whose combined form is a plain object literal. `toBe`, `toEqual` and
@@ -33,13 +38,10 @@ const COMBINABLE_MATCHERS = new Set(['toBe', 'toEqual', 'toStrictEqual'])
  * (`expect(get().a)`, where the two reads need not be the same object), an indexed
  * element (`expect(items[0].id)`, where the combined form is an array rather than an
  * object literal), or an optional chain (banned outright by guideline A4).
- *
- * @param {import('estree').Node} node
- * @returns {{ root: string, path: string[] } | null}
  */
-function readPropertyPath(node) {
-  const path = []
-  let current = node
+function readPropertyPath(node: Node): PropertyPath | null {
+  const path: string[] = []
+  let current: Node = node
 
   while (current.type === 'MemberExpression') {
     if (current.computed || current.optional || current.property.type !== 'Identifier') return null
@@ -62,11 +64,8 @@ function readPropertyPath(node) {
  *
  * A second argument to `expect` is vitest's per-assertion message; combining would
  * discard it, so those are left alone too.
- *
- * @param {import('estree').Node} statement
- * @returns {{ root: string, path: string[] } | null}
  */
-function readAssertionSubject(statement) {
+function readAssertionSubject(statement: Node): PropertyPath | null {
   if (statement.type !== 'ExpressionStatement') return null
 
   const matcherCall = statement.expression
@@ -86,7 +85,7 @@ function readAssertionSubject(statement) {
 }
 
 /** Whether every path in the run is a distinct key in the combined object literal. */
-function pathsCombineCleanly(subjects) {
+function pathsCombineCleanly(subjects: PropertyPath[]): boolean {
   const dotted = subjects.map(({ path }) => path.join('.'))
 
   return dotted.every((path, index) =>
@@ -101,8 +100,7 @@ function pathsCombineCleanly(subjects) {
   )
 }
 
-/** @type {import('eslint').Rule.RuleModule} */
-export default {
+const rule: Rule.RuleModule = {
   meta: {
     type: 'suggestion',
     docs: {
@@ -123,9 +121,8 @@ export default {
   },
 
   create(context) {
-    /** @param {import('estree').Node[]} statements */
-    function checkStatementList(statements) {
-      let run = []
+    function checkStatementList(statements: Node[]): void {
+      let run: (PropertyPath & { statement: Node })[] = []
 
       const flush = () => {
         if (run.length >= 2 && pathsCombineCleanly(run)) {
@@ -133,7 +130,7 @@ export default {
           const last = run[run.length - 1]
 
           context.report({
-            loc: { start: first.statement.loc.start, end: last.statement.loc.end },
+            loc: { start: first.statement.loc!.start, end: last.statement.loc!.end },
             messageId: 'combine',
             data: {
               count: String(run.length),
@@ -168,3 +165,5 @@ export default {
     }
   },
 }
+
+export default rule

@@ -8,8 +8,8 @@ import rule from '../rules/no-quantifier-assertion.ts'
 // ESLint's RuleTester picks up `describe`/`it` from the global scope when they are there,
 // which is how each case gets its own line in `node --test` output. Under `node --test`
 // they are module exports rather than globals, so hand them over.
-globalThis.describe = describe
-globalThis.it = it
+RuleTester.describe = describe
+RuleTester.it = it
 
 const ruleTester = new RuleTester({
   languageOptions: {
@@ -20,7 +20,7 @@ const ruleTester = new RuleTester({
   },
 })
 
-const quantifier = (name, expected) => ({
+const quantifier = (name: string, expected: boolean) => ({
   messageId: 'quantifier',
   data: { quantifier: name, expected: String(expected), actual: String(!expected) },
 })

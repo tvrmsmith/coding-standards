@@ -1,3 +1,6 @@
+import type { Rule, SourceCode } from 'eslint'
+import type { Comment } from 'estree'
+
 /**
  * Guideline **"Comments"** (coding-standards/SKILL.md) — "a paragraph justifying a workaround
  * means the code is wrong". Its C# half is the `CommentBlockLengthAnalyzer` Roslyn analyzer.
@@ -21,9 +24,9 @@
  */
 
 /** Whether nothing but whitespace precedes the comment on its own opening line. */
-function startsItsLine(sourceCode, comment) {
-  const line = sourceCode.lines[comment.loc.start.line - 1]
-  return line.slice(0, comment.loc.start.column).trim() === ''
+function startsItsLine(sourceCode: SourceCode, comment: Comment): boolean {
+  const line = sourceCode.lines[comment.loc!.start.line - 1]
+  return line.slice(0, comment.loc!.start.column).trim() === ''
 }
 
 /**
@@ -32,7 +35,7 @@ function startsItsLine(sourceCode, comment) {
  * Read off the raw text rather than the node type: a block comment's `value` is everything
  * between the delimiters, so a JSDoc opener leaves a leading `*` behind.
  */
-function isDocComment(comment) {
+function isDocComment(comment: Comment): boolean {
   return comment.type === 'Block' && comment.value.startsWith('*')
 }
 
@@ -44,12 +47,10 @@ function isDocComment(comment) {
  * two comments. A trailing comment (`x++ // why`) neither opens nor extends a block: it annotates
  * the code on its line, and gluing a run of them together would measure the code, not the
  * comment. A doc comment ends a block too, and never appears in one.
- *
- * @returns {{ comments: import('estree').Comment[], lines: number }[]}
  */
-function readCommentBlocks(sourceCode) {
-  const blocks = []
-  let current = null
+function readCommentBlocks(sourceCode: SourceCode): { comments: Comment[]; lines: number }[] {
+  const blocks: { comments: Comment[] }[] = []
+  let current: { comments: Comment[] } | null = null
 
   for (const comment of sourceCode.getAllComments()) {
     if (isDocComment(comment) || !startsItsLine(sourceCode, comment)) {
@@ -58,7 +59,7 @@ function readCommentBlocks(sourceCode) {
     }
 
     const previous = current?.comments[current.comments.length - 1]
-    if (previous && comment.loc.start.line === previous.loc.end.line + 1) {
+    if (current && previous && comment.loc!.start.line === previous.loc!.end.line + 1) {
       current.comments.push(comment)
     } else {
       current = { comments: [comment] }
@@ -69,12 +70,11 @@ function readCommentBlocks(sourceCode) {
   return blocks.map((block) => {
     const first = block.comments[0]
     const last = block.comments[block.comments.length - 1]
-    return { ...block, lines: last.loc.end.line - first.loc.start.line + 1 }
+    return { ...block, lines: last.loc!.end.line - first.loc!.start.line + 1 }
   })
 }
 
-/** @type {import('eslint').Rule.RuleModule} */
-const rule = {
+const rule: Rule.RuleModule = {
   meta: {
     type: 'suggestion',
     docs: {
@@ -115,7 +115,7 @@ const rule = {
           const last = block.comments[block.comments.length - 1]
 
           context.report({
-            loc: { start: first.loc.start, end: last.loc.end },
+            loc: { start: first.loc!.start, end: last.loc!.end },
             messageId: 'tooLong',
             data: { lines: String(block.lines), max: String(max) },
           })

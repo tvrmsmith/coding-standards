@@ -1,3 +1,6 @@
+import type { Rule } from 'eslint'
+import type { Node } from 'estree'
+
 /**
  * Guideline **A2, "Assertions should communicate meaning"** (test-best-practices/SKILL.md).
  * The off-the-shelf half of A2 is `eslint-plugin-jest`'s `prefer-*` family plus
@@ -32,11 +35,8 @@ const TRUTHINESS_MATCHERS = new Set(['toBeTruthy', 'toBeFalsy'])
  *
  * A computed member (`xs[key](p)`) is not statically an `every`, and a quantifier called
  * with no callback is not the shape this rule is about, so both are left alone.
- *
- * @param {import('estree').Node} subject
- * @returns {string | null}
  */
-function readQuantifier(subject) {
+function readQuantifier(subject: Node): string | null {
   if (subject.type !== 'CallExpression') return null
   if (subject.arguments.length === 0) return null
 
@@ -49,12 +49,8 @@ function readQuantifier(subject) {
 
 /**
  * The boolean the matcher asserts, or `null` when it asserts something else.
- *
- * @param {string} matcher
- * @param {import('estree').Node[]} args
- * @returns {boolean | null}
  */
-function readAssertedBoolean(matcher, args) {
+function readAssertedBoolean(matcher: string, args: Node[]): boolean | null {
   if (TRUTHINESS_MATCHERS.has(matcher)) return matcher === 'toBeTruthy'
   if (!EQUALITY_MATCHERS.has(matcher)) return null
   if (args.length !== 1) return null
@@ -63,8 +59,7 @@ function readAssertedBoolean(matcher, args) {
   return argument.type === 'Literal' && typeof argument.value === 'boolean' ? argument.value : null
 }
 
-/** @type {import('eslint').Rule.RuleModule} */
-export default {
+const rule: Rule.RuleModule = {
   meta: {
     type: 'suggestion',
     docs: {
@@ -112,3 +107,5 @@ export default {
     }
   },
 }
+
+export default rule

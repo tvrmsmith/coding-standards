@@ -5,8 +5,8 @@ import { RuleTester } from 'eslint'
 
 import rule from '../rules/no-comments.ts'
 
-globalThis.describe = describe
-globalThis.it = it
+RuleTester.describe = describe
+RuleTester.it = it
 
 const ruleTester = new RuleTester({
   languageOptions: {

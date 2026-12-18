@@ -1,3 +1,5 @@
+import type { ESLint } from 'eslint'
+
 import combineAssertionsOnSameObject from './rules/combine-assertions-on-same-object.ts'
 import noQuantifierAssertion from './rules/no-quantifier-assertion.ts'
 import commentBlockLength from './rules/comment-block-length.ts'
@@ -27,10 +29,8 @@ import noComments from './rules/no-comments.ts'
  * import tvrmsmith from 'eslint-config-tvrmsmith'
  * export default [...packageOwnConfig, ...tvrmsmith]
  * ```
- *
- * @type {import('eslint').ESLint.Plugin}
  */
-const plugin = {
+const plugin: ESLint.Plugin = {
   meta: { name: 'eslint-plugin-tvrmsmith', version: '0.1.0' },
   rules: {
     'combine-assertions-on-same-object': combineAssertionsOnSameObject,

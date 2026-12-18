@@ -7,8 +7,8 @@ import rule from '../rules/comment-block-length.ts'
 
 // See the note in combine-assertions-on-same-object.test.ts: RuleTester takes `describe`/`it`
 // from the global scope, and under `node --test` they are module exports rather than globals.
-globalThis.describe = describe
-globalThis.it = it
+RuleTester.describe = describe
+RuleTester.it = it
 
 const ruleTester = new RuleTester({
   languageOptions: {
@@ -20,18 +20,18 @@ const ruleTester = new RuleTester({
 })
 
 /** `n` own-line `//` comments on consecutive lines, each distinguishable in a failure message. */
-const lineComments = (n) =>
+const lineComments = (n: number) =>
   Array.from({ length: n }, (_, i) => `// paragraph line ${i + 1}`).join('\n')
 
 /** One `/* *\/` block comment spanning `n` lines. */
-const blockComment = (n) =>
+const blockComment = (n: number) =>
   ['/*', ...Array.from({ length: n - 2 }, (_, i) => ` * body ${i + 1}`), ' */'].join('\n')
 
 /** One doc comment spanning `n` lines. */
-const docComment = (n) =>
+const docComment = (n: number) =>
   ['/**', ...Array.from({ length: n - 2 }, (_, i) => ` * body ${i + 1}`), ' */'].join('\n')
 
-const tooLong = (lines, max) => ({ messageId: 'tooLong', data: { lines: String(lines), max: String(max) } })
+const tooLong = (lines: number, max: number) => ({ messageId: 'tooLong', data: { lines: String(lines), max: String(max) } })
 
 ruleTester.run('comment-block-length', rule, {
   valid: [

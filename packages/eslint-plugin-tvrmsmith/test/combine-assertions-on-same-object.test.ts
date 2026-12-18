@@ -8,8 +8,8 @@ import rule from '../rules/combine-assertions-on-same-object.ts'
 // ESLint's RuleTester picks up `describe`/`it` from the global scope when they are there,
 // which is how each case gets its own line in `node --test` output. Under `node --test`
 // they are module exports rather than globals, so hand them over.
-globalThis.describe = describe
-globalThis.it = it
+RuleTester.describe = describe
+RuleTester.it = it
 
 const ruleTester = new RuleTester({
   languageOptions: {
@@ -21,7 +21,7 @@ const ruleTester = new RuleTester({
 })
 
 /** The rule reports once per run, spanning first statement to last. */
-const combine = (count, root, properties) => ({
+const combine = (count: number, root: string, properties: string) => ({
   messageId: 'combine',
   data: { count: String(count), root, properties },
 })
