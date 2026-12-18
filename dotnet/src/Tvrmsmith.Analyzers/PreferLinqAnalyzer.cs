@@ -19,7 +19,9 @@ namespace Tvrmsmith.Analyzers;
 /// <para>
 /// One diagnostic per shape, so a shape that misfires can be measured and waived on its own. Every
 /// shape needs the same three things. The loop is a plain <c>foreach</c> over an
-/// <see cref="IEnumerable{T}"/>, which is what LINQ extends. Its body is a <see cref="LoopBody"/>.
+/// <see cref="IEnumerable{T}"/>, which is what LINQ extends, and takes each element as it is, with
+/// no cast to the loop variable's type, which a lambda over the sequence would not make. Its body
+/// is a <see cref="LoopBody"/>.
 /// And the body lifts into a lambda unchanged: it writes nothing declared outside it but the
 /// accumulator, and reads no <c>ref</c>, <c>in</c> or <c>out</c> parameter, ref local, ref struct
 /// or struct <c>this</c>, none of which a lambda can capture.
@@ -28,7 +30,10 @@ namespace Tvrmsmith.Analyzers;
 /// An accumulator is a local declared earlier in the same block and starts empty: a
 /// <c>List&lt;T&gt;</c>, <c>HashSet&lt;T&gt;</c> or <c>Dictionary&lt;TKey, TValue&gt;</c> created
 /// with no elements, or a number initialised to a constant zero. Nothing touches it between its
-/// declaration and the loop, and the loop body names it once, in the core. A dictionary counts only
+/// declaration and the loop, and the loop body names it once, in the core. What the core adds to it
+/// is already its element, key, value or number type: LINQ infers the result from the lambda, so a
+/// conversion the loop made silently, such as an <c>int</c> into a <c>List&lt;long&gt;</c>, would
+/// leave the LINQ form a different type that does not compile. A dictionary counts only
 /// when filled by <c>Add</c>, which throws on a duplicate key as <c>ToDictionary</c> does; an indexer
 /// write keeps the last value, so its LINQ form would change behaviour.
 /// </para>
@@ -81,6 +86,7 @@ public sealed class PreferLinqAnalyzer : DiagnosticAnalyzer
             || loop.Parent is not BlockSyntax block
             || LoopBody.Parse(loop.Statement) is not { } body
             || !IteratesGenericEnumerable(loop, model)
+            || !model.GetForEachStatementInfo(loop).ElementConversion.IsIdentity
             || !ChangedFileScope.Reports(context.Options, loop.SyntaxTree))
         {
             return;
@@ -162,8 +168,17 @@ public sealed class PreferLinqAnalyzer : DiagnosticAnalyzer
         }
 
         var collection = method.ContainingType.OriginalDefinition;
+        var element = method.ContainingType.TypeArguments;
         var filter = body.Guard is null ? Array.Empty<string>() : new[] { "Where(...)" };
         var argument = invocation.ArgumentList.Arguments;
+        var unconverted = method.Name == "AddRange"
+            ? argument.Count == 1 && EnumeratesExactly(argument[0].Expression, element[0], model)
+            : argument.All(added => model.GetConversion(added.Expression).IsIdentity);
+
+        if (!unconverted)
+        {
+            return null;
+        }
 
         return (method.Name, argument.Count) switch
         {
@@ -177,6 +192,25 @@ public sealed class PreferLinqAnalyzer : DiagnosticAnalyzer
                 new Shape(Descriptors.PreferLinqToDictionary, accumulator, Chain(filter, "ToDictionary(...)"), collection),
             _ => null,
         };
+    }
+
+    private static bool EnumeratesExactly(ExpressionSyntax range, ITypeSymbol element, SemanticModel model)
+    {
+        if (model.GetTypeInfo(range).Type is not { } type)
+        {
+            return false;
+        }
+
+        var yielded = new[] { type }
+            .Concat(type.AllInterfaces)
+            .OfType<INamedTypeSymbol>()
+            .Where(IsEnumerableOfT)
+            .Select(enumerable => enumerable.TypeArguments[0])
+            .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default)
+            .Take(2)
+            .ToList();
+
+        return yielded.Count == 1 && SymbolEqualityComparer.Default.Equals(yielded[0], element);
     }
 
     private static Shape Projection(
@@ -195,13 +229,18 @@ public sealed class PreferLinqAnalyzer : DiagnosticAnalyzer
             return null;
         }
 
-        return IsConstant(model, added, 1)
-            ? Counted(accumulator, body)
-            : new Shape(
+        if (IsConstant(model, added, 1))
+        {
+            return Counted(accumulator, body);
+        }
+
+        return SymbolEqualityComparer.Default.Equals(model.GetTypeInfo(added).Type, accumulator.Type)
+            ? new Shape(
                 Descriptors.PreferLinqSum,
                 accumulator,
                 Chain(body.Guard is null ? Array.Empty<string>() : new[] { "Where(...)" }, "Sum(...)"),
-                collection: null);
+                collection: null)
+            : null;
     }
 
     private static Shape? Counted(IdentifierNameSyntax counter, LoopBody body, SemanticModel model) =>

@@ -195,6 +195,112 @@ public class PreferLinqAnalyzerTests
             """);
 
     [Fact]
+    public Task ReportsAnExplicitlyTypedLoopVariableOfTheElementType() =>
+        Run("""
+            public static List<string> Upper(List<string> words)
+            {
+                var upper = new List<string>();
+                {|TVRM0014:foreach|} (string word in words) upper.Add(word.ToUpperInvariant());
+                return upper;
+            }
+            """);
+
+    [Fact]
+    public Task StaysSilentWhenTheLoopCastsEachElement() =>
+        Run("""
+            public class Animal
+            {
+                public bool Loud;
+            }
+
+            public class Dog : Animal
+            {
+                public string Bark() => "woof";
+            }
+
+            public static List<string> Barks(List<Animal> animals)
+            {
+                var barks = new List<string>();
+                foreach (Dog dog in animals) barks.Add(dog.Bark());
+                return barks;
+            }
+
+            public static bool AnyLoudDog(List<Animal> animals)
+            {
+                foreach (Dog dog in animals)
+                {
+                    if (dog.Loud) return true;
+                }
+                return false;
+            }
+
+            public static long Widened(List<int> values)
+            {
+                long total = 0;
+                foreach (long value in values) total += value;
+                return total;
+            }
+            """);
+
+    [Fact]
+    public Task StaysSilentWhenTheCoreConvertsWhatItAdds() =>
+        Run("""
+            public class Animal
+            {
+            }
+
+            public class Dog : Animal
+            {
+            }
+
+            public static List<long> Longs(List<int> values)
+            {
+                var longs = new List<long>();
+                foreach (var value in values) longs.Add(value);
+                return longs;
+            }
+
+            public static List<int?> Nullables(List<int> values)
+            {
+                var maybe = new List<int?>();
+                foreach (var value in values) maybe.Add(value);
+                return maybe;
+            }
+
+            public static HashSet<Animal> Pack(List<Dog> dogs)
+            {
+                var pack = new HashSet<Animal>();
+                foreach (var dog in dogs) pack.Add(dog);
+                return pack;
+            }
+
+            public static List<Animal> Kennels(List<List<Dog>> kennels)
+            {
+                var all = new List<Animal>();
+                foreach (var kennel in kennels) all.AddRange(kennel);
+                return all;
+            }
+
+            public static Dictionary<string, long> Lengths(string[] words)
+            {
+                var lengths = new Dictionary<string, long>();
+                foreach (var word in words) lengths.Add(word, word.Length);
+                return lengths;
+            }
+
+            public static double Total(List<int> values)
+            {
+                long sum = 0;
+                foreach (var value in values) sum += value;
+
+                double ratio = 0;
+                foreach (var value in values) ratio += value;
+
+                return sum + ratio;
+            }
+            """);
+
+    [Fact]
     public Task StaysSilentOnTheIssuesLoopWithALazyFetchAndAnEarlyReturn() =>
         Run("""
             public static async Task<List<string>?> Summaries(IEnumerable<int?> ids)

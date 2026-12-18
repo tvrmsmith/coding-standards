@@ -343,7 +343,9 @@ whole of that decision:
 
 - *The loop*: a plain `foreach`, not `await foreach`, over a type that is or implements
   `IEnumerable<T>`, which is what LINQ extends. A non-generic `IEnumerable`, a `Span<T>` and other
-  pattern-based enumerables are not reported.
+  pattern-based enumerables are not reported. The loop variable takes each element as it is: `foreach (Dog d in
+  animals)` over a `List<Animal>` casts every element, which a lambda over the sequence would not,
+  so it is not reported.
 - *The body*: plain local declarations, then one statement, optionally under an `if` with no
   `else`. The locals become a lambda body or a `Select`, the `if` becomes a `Where`, and the one
   statement says which call collects the result. Any other statement, an `else`, a `break`, a
@@ -358,7 +360,10 @@ whole of that decision:
   included, and the body names it once, in that one statement. A dictionary counts only when filled
   by `Add`, which throws on a duplicate key as `ToDictionary` does; an indexer write keeps the last
   value, so its LINQ form would change behaviour and it is not reported. `+=` on a `string` is not
-  a sum.
+  a sum. What the statement adds is already the accumulator's own element, key, value or
+  number type. LINQ takes its result type from the lambda, so an `int` added to a `List<long>`, a
+  `Dog` to a `HashSet<Animal>` or an `int` summed into a `long` would give a LINQ form of another
+  type, one that does not compile or overflows where the loop did not, and is not reported.
 
 `TVRM0017` needs no accumulator: the guarded statement is `return true;` or `return false;`, and the
 statement right after the loop returns the other one.
