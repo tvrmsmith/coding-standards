@@ -4,7 +4,7 @@ import regexp from 'eslint-plugin-regexp'
 import sonarjs from 'eslint-plugin-sonarjs'
 import tvrmsmith from 'eslint-plugin-tvrmsmith'
 
-import { sourceFiles, testFiles } from './globs.js'
+import { e2eFiles, sourceFiles, testFiles } from './globs.js'
 
 /**
  * A4 — the `?.` half. `expect(user?.name).toBe('x')` passes `undefined` into the
@@ -150,6 +150,19 @@ export function createBase({ extraRestrictedSyntax = [] } = {}) {
         // pre-commit lint still blocks on when the comment touches a changed line. Doc
         // comments on declarations, tool directives and generated files are exempt.
         'tvrmsmith/no-comments': 'warn',
+      },
+    },
+    {
+      name: 'tvrmsmith/base/prefer-linq',
+      files: sourceFiles,
+      ignores: [...testFiles, ...e2eFiles],
+      plugins: { tvrmsmith },
+      rules: {
+        'tvrmsmith/prefer-linq-projection': 'warn',
+        'tvrmsmith/prefer-linq-sum': 'warn',
+        'tvrmsmith/prefer-linq-count': 'warn',
+        'tvrmsmith/prefer-linq-any-all': 'warn',
+        'tvrmsmith/prefer-linq-to-dictionary': 'warn',
       },
     },
     {

@@ -210,6 +210,23 @@ expect(el.getAttribute('type')).toBe('text')
     assert.ok(fired.includes('jest-dom/prefer-to-have-attribute'), fired.join(', '))
   })
 
+  test('prefer-linq rules report on production source only', async () => {
+    const loop = `
+export function ids(items: { id: number }[]) {
+  const result: number[] = []
+  for (const item of items) result.push(item.id)
+  return result
+}
+`
+    const pl = 'tvrmsmith/prefer-linq-'
+
+    assert.deepEqual(await pluginRulesOn(loop, 'src/Sample.tsx', pl), ['tvrmsmith/prefer-linq-projection'])
+    assert.deepEqual(await pluginRulesOn(loop, 'src/sample.test.tsx', pl), [])
+    assert.deepEqual(await pluginRulesOn(loop, 'src/__tests__/a.ts', pl), [])
+    assert.deepEqual(await pluginRulesOn(loop, 'e2e/settings.spec.ts', pl), [])
+    assert.deepEqual(await pluginRulesOn(loop, 'tests/settings.e2e.ts', pl), [])
+  })
+
   test('base is React-free', () => {
     // Deduped: several slices register the same plugin, which flat config permits because
     // they all spread the same imported object.

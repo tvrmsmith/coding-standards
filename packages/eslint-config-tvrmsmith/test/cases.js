@@ -194,6 +194,71 @@ export const RETRY_CEILING = 5
 console.log(RETRY_CEILING)`,
   },
 
+  // ---- base: prefer-linq, production loops that one array call replaces ----
+  {
+    rule: 'tvrmsmith/prefer-linq-projection',
+    scope: 'source',
+    violating: `export function ids(items: Item[]) {
+  const result: number[] = []
+  for (const item of items) result.push(item.id)
+  return result
+}`,
+    compliant: `export function ids(items: Item[]) {
+  return items.map((item) => item.id)
+}`,
+  },
+  {
+    rule: 'tvrmsmith/prefer-linq-sum',
+    scope: 'source',
+    violating: `export function total(items: Item[]) {
+  let sum = 0
+  for (const item of items) sum += item.id
+  return sum
+}`,
+    compliant: `export function total(items: Item[]) {
+  return items.reduce((sum, item) => sum + item.id, 0)
+}`,
+  },
+  {
+    rule: 'tvrmsmith/prefer-linq-count',
+    scope: 'source',
+    violating: `export function positives(items: Item[]) {
+  let n = 0
+  for (const item of items) {
+    if (item.id > 0) n++
+  }
+  return n
+}`,
+    compliant: `export function positives(items: Item[]) {
+  return items.filter((item) => item.id > 0).length
+}`,
+  },
+  {
+    rule: 'tvrmsmith/prefer-linq-any-all',
+    scope: 'source',
+    violating: `export function hasPositive(items: Item[]) {
+  for (const item of items) {
+    if (item.id > 0) return true
+  }
+  return false
+}`,
+    compliant: `export function hasPositive(items: Item[]) {
+  return items.some((item) => item.id > 0)
+}`,
+  },
+  {
+    rule: 'tvrmsmith/prefer-linq-to-dictionary',
+    scope: 'source',
+    violating: `export function byId(items: Item[]) {
+  const map = new Map<number, Item>()
+  for (const item of items) map.set(item.id, item)
+  return map
+}`,
+    compliant: `export function byId(items: Item[]) {
+  return new Map(items.map((item) => [item.id, item]))
+}`,
+  },
+
   {
     rule: 'no-restricted-syntax',
     selector: noOptionalChainInExpect,
