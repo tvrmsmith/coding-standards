@@ -18,7 +18,10 @@
 package main
 
 import (
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/tvrmsmith/coding-standards/lint/internal/lintfind"
 )
@@ -536,10 +539,9 @@ func parseLogRun(args []string) (LogRunArgs, error) {
 			if err != nil {
 				return LogRunArgs{}, err
 			}
-			switch v {
-			case "ts", "go", "dotnet":
-			default:
-				return LogRunArgs{}, &UsageError{Problem: "log-run: unknown --lang '" + v + "', want one of ts, go, dotnet"}
+			if _, ok := langOfFinding[v]; !ok {
+				return LogRunArgs{}, &UsageError{Problem: "log-run: unknown --lang '" + v + "', want one of " +
+					strings.Join(slices.Sorted(maps.Keys(langOfFinding)), ", ")}
 			}
 			la.Langs, i = append(la.Langs, v), next
 		default:
