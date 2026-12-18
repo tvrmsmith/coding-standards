@@ -89,6 +89,7 @@ updates:
     directories:
       - /
       - /go/test
+      - /go/test/fixtures
     schedule:
       interval: weekly
       day: monday

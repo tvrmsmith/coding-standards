@@ -122,12 +122,16 @@ func runFixtures(t *testing.T) []issue {
 
 	// The report goes to a file rather than to stdout, because the text output cannot be turned
 	// off and the two would interleave on the same stream.
+	config, err := filepath.Abs(configPath)
+	require.NoError(t, err)
+
 	reportPath := filepath.Join(t.TempDir(), "report.json")
 	command := exec.Command(binary, "run",
-		"--config", configPath,
+		"--config", config,
 		"--output.json.path", reportPath,
 		"--issues-exit-code", "0",
-		"./fixtures/...")
+		"./...")
+	command.Dir = "fixtures"
 	_, err = command.Output()
 	require.NoError(t, err, "the lint run itself failed: %s", stderrOf(err))
 

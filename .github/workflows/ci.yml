@@ -177,12 +177,11 @@ jobs:
       # And the config is a list of promises until something exercises it. This
       # runs the binary built above over go/test/fixtures and fails on any
       # linter golangci.yml enables that reported nothing, which is how an
-      # enabled-but-silent rule gets found. Only the module root package is
-      # tested: the fixtures are deliberate violations, and the printf one would
-      # fail the vet pass `go test` runs over them.
+      # enabled-but-silent rule gets found. The fixtures are deliberate
+      # violations in a module of their own, so ./... here never reaches them.
       - name: Prove every enabled linter reports
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: go test . -count=1
+        run: go test ./... -count=1
         working-directory: go/test
 
       # The hub is a consumer of its own layer, and nothing else blocks on that.
@@ -316,9 +315,9 @@ jobs:
       # runner, which is what keeps the fixtures out:
       # packages/eslint-config-tvrmsmith/test/fixture-package has no scripts,
       # and dotnet/tests/Consumer exists to emit diagnostics rather than to be
-      # run. The Go discriminator is the coarse one: go/test/smoke is a fixture
-      # and go/test carries both a suite and one, but a module is a module, so
-      # both are listed and the golint job is where to look for what runs them.
+      # run. The Go discriminator is the coarse one: go/test/smoke and
+      # go/test/fixtures are fixtures, but a module is a module, so they are
+      # listed and the golint job is where to look for what runs them.
       - name: Compare the suites on disk against the hand-maintained list
         # The node install is a precondition, because this step parses every
         # manifest with node.
@@ -336,6 +335,7 @@ jobs:
           experiments/guidance-ab/package.json
           go.mod
           go/plugin/go.mod
+          go/test/fixtures/go.mod
           go/test/go.mod
           go/test/smoke/go.mod
           harness/package.json
