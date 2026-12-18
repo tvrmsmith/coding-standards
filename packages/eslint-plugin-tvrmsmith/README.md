@@ -22,6 +22,11 @@ package is ever published or copied into `node_modules`, it needs a build first.
 | [`no-quantifier-assertion`](docs/rules/no-quantifier-assertion.md) | A2 — *Assertions Should Communicate Meaning* (`test-best-practices`) | no, on purpose |
 | [`comment-block-length`](docs/rules/comment-block-length.md) | *Comments* (`coding-standards`) | no, on purpose |
 | [`no-comments`](docs/rules/no-comments.md) | *Comments* (`coding-standards`) | no, on purpose |
+| [`prefer-linq-projection`](docs/rules/prefer-linq.md) | `prefer-linq`, the TypeScript half of Roslyn's `TVRM0014` | no, on purpose |
+| [`prefer-linq-sum`](docs/rules/prefer-linq.md) | `prefer-linq`, the TypeScript half of Roslyn's `TVRM0015` | no, on purpose |
+| [`prefer-linq-count`](docs/rules/prefer-linq.md) | `prefer-linq`, the TypeScript half of Roslyn's `TVRM0016` | no, on purpose |
+| [`prefer-linq-any-all`](docs/rules/prefer-linq.md) | `prefer-linq`, the TypeScript half of Roslyn's `TVRM0017` | no, on purpose |
+| [`prefer-linq-to-dictionary`](docs/rules/prefer-linq.md) | `prefer-linq`, the TypeScript half of Roslyn's `TVRM0018` | no, on purpose |
 
 A1 has no off-the-shelf rule at all. A2 mostly does, and `no-quantifier-assertion` covers
 what those rules leave behind: `expect(xs.every(p)).toBe(true)`, where the collection is
@@ -34,6 +39,13 @@ offer caps a physical line, so it flags long code and misses a long comment made
 lines. `comment-block-length` measures the comment instead, and exempts doc comments.
 `no-comments` is the same guideline read strictly: every comment is reported except a doc
 comment on a declaration, a suppression or directive a tool reads, and one in a generated file.
+
+The `prefer-linq-*` rules carry Roslyn's `TVRM0014` to `TVRM0018` into TypeScript: a `for...of`
+in production code whose only job is to fill an array, a set or a `Map`, add up a total, count, or
+return `true` or `false` from an `if` and the other after the loop. One rule per shape, each
+suggesting the one call that replaces the loop, so a shape that misfires can be waived on its own.
+They read syntax only and need no type information. Which files count as production is the
+consumer's call; the preset skips test files and e2e specs.
 
 The enforcement mapping names three custom assertion rules, but the other two are C#-only:
 
@@ -73,6 +85,18 @@ export default [
     rules: {
       'tvrmsmith/comment-block-length': ['warn', { max: 10 }],
       'tvrmsmith/no-comments': 'warn',
+    },
+  },
+  {
+    files: ['**/*.{js,jsx,ts,tsx}'],
+    ignores: ['**/*.{test,spec}.{js,jsx,ts,tsx}', '**/__tests__/**', '**/e2e/**'],
+    plugins: { tvrmsmith },
+    rules: {
+      'tvrmsmith/prefer-linq-projection': 'warn',
+      'tvrmsmith/prefer-linq-sum': 'warn',
+      'tvrmsmith/prefer-linq-count': 'warn',
+      'tvrmsmith/prefer-linq-any-all': 'warn',
+      'tvrmsmith/prefer-linq-to-dictionary': 'warn',
     },
   },
 ]

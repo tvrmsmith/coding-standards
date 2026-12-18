@@ -166,16 +166,17 @@ Everything else is off the shelf. These have no off-the-shelf equivalent:
     catalog returning an `Error` or `Result` type are exempt. A helper on an enum belongs in an
     extension method.
     `dotnet/README.md` covers how the scope is decided.
-14. `prefer-linq-*`, Roslyn only (`TVRM0014` to `TVRM0018`). In production code, reports a
-    `foreach` whose only job LINQ does in one call: filling a list or set it started empty
-    (`prefer-linq-projection`), a sum (`prefer-linq-sum`), a count (`prefer-linq-count`), returning
+14. `prefer-linq-*`, Roslyn (`TVRM0014` to `TVRM0018`) and ESLint. In production code, reports
+    a `foreach` or `for...of` whose only job LINQ or one array call does: filling a list or set it
+    started empty (`prefer-linq-projection`), a sum (`prefer-linq-sum`), a count (`prefer-linq-count`), returning
     `true` or `false` from an `if` and the other after the loop (`prefer-linq-any-all`), and filling
     a dictionary with `Add` (`prefer-linq-to-dictionary`). One diagnostic per shape, so each can be
     measured and waived on its own. A body that awaits or does anything else is not reported, and
     test projects are skipped. [`dotnet/README.md`](dotnet/README.md#tvrm0014-to-tvrm0018-prefer-linq)
-    records the shapes and what each needs. Go writes these loops by design and has no half; the
-    TypeScript half is not written yet, and `go/README.md` and
-    `packages/eslint-config-tvrmsmith/README.md` record both.
+    records the shapes and what each needs, and
+    [`prefer-linq.md`](packages/eslint-plugin-tvrmsmith/docs/rules/prefer-linq.md) the TypeScript
+    half, which skips test files and e2e specs by path. Go writes these loops by design and has no
+    half; `go/README.md` records why.
 
 Go needs three of the fourteen and no more. `testifylint` covers A2 and most of A5 on its own,
 which is why the Go half has one hand-written assertion rule where C# needed seven, and A4 has no Go shape

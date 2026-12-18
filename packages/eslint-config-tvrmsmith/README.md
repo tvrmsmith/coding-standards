@@ -109,12 +109,6 @@ or the fix is a judgment call.
 `no-raw-sql-in-migrations` (Roslyn's `TVRM0010`) has no ESLint half: it reads raw SQL handed to an
 EF Core migration, and TypeScript has no EF Core.
 
-The `prefer-linq-*` rules (Roslyn's `TVRM0014` to `TVRM0018`) have no ESLint half yet. Their
-TypeScript counterpart is a `for...of` that only pushes to an array, sums, counts, fills a `Map` or
-returns a boolean, rewritten as `map`, `filter`, `reduce`, `some` or `every`. No off-the-shelf rule in
-this preset reports it, so it needs a custom rule in `eslint-plugin-tvrmsmith`, tracked in
-[#256](https://github.com/tvrmsmith/coding-standards/issues/256).
-
 ### base — the assertion guidelines that need no React (test files only)
 
 | Rule | Severity | Guideline |
@@ -213,6 +207,25 @@ through `no-unsafe-type-assertion` and `no-unsafe-member-access`,
 the write are not reported. Telling those writes from the same calls on a plain object needs the
 target's declared type, which means a typed custom rule this preset has not written, so review
 carries that part.
+
+### base: prefer-linq (production source only)
+
+| Rule | Severity | Guideline |
+|---|---|---|
+| `tvrmsmith/prefer-linq-projection` | warn | prefer-linq (Roslyn's `TVRM0014`) |
+| `tvrmsmith/prefer-linq-sum` | warn | prefer-linq (Roslyn's `TVRM0015`) |
+| `tvrmsmith/prefer-linq-count` | warn | prefer-linq (Roslyn's `TVRM0016`) |
+| `tvrmsmith/prefer-linq-any-all` | warn | prefer-linq (Roslyn's `TVRM0017`) |
+| `tvrmsmith/prefer-linq-to-dictionary` | warn | prefer-linq (Roslyn's `TVRM0018`) |
+
+A `for...of` whose only job is to fill an array, a set or a `Map` it started empty, add up a total,
+count, or return `true` or `false` from an `if` and the other after the loop, rewritten as `map`,
+`filter`, `reduce`, `filter(...).length`, `some`, `every` or `new Map(...)`. No off-the-shelf rule
+reports it, so the rules are custom, one per shape so each can be waived on its own. A body that
+awaits or does anything else is not reported. Test files and e2e specs are ignored by path, the
+counterpart of Roslyn skipping test projects: test-side loops have rules of their own. warn like
+the rest of the custom layer. The conditions are in the plugin's
+[`docs/rules/prefer-linq.md`](../eslint-plugin-tvrmsmith/docs/rules/prefer-linq.md).
 
 ### react — Testing Library + jest-dom (test files only)
 
