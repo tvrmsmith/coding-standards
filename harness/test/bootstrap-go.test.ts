@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 
 const harness = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'))
 
-function executable(path, source) {
+function executable(path: string, source: string): void {
   writeFileSync(path, source)
   chmodSync(path, 0o755)
 }
