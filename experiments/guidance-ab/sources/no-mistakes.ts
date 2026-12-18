@@ -1,31 +1,39 @@
 /**
  * Reads the no-mistakes state db into branches, each carrying its runs oldest first.
- *
- * @typedef {{ id: string, severity: string, file: string, line: number, description: string }} Finding
- * @typedef {{ round: number, findings: Finding[] }} Round a round with `"findings": null` has none
- * @typedef {{ id: string, workingPath: string, upstreamUrl: string, defaultBranch: string }} Repo
- * @typedef {{
- *   step: string, round: number, purpose: string, workloadLines: number | null,
- *   input: number | null, output: number | null, cacheRead: number | null, cacheWrite: number | null,
- * }} Invocation one agent call; a column the db left NULL is null
- * @typedef {{
- *   id: string, status: string, createdAt: number, headSha: string, noMistakesVersion: string | null,
- *   parkedMs: number | null, completedAt: number | null,
- *   steps: Map<string, Round[]>, invocations: Invocation[],
- * }} Run `steps` maps a step name to its rounds in round order; `completedAt` is the latest
- *   `step_results.completed_at`, null when no step recorded one
- * @typedef {{ repo: Repo, branch: string, runs: Run[] }} Branch
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
+export type Finding = { id: string, severity: string, file: string, line: number, description: string }
+
+/** a round with `"findings": null` has none */
+export type Round = { round: number, findings: Finding[] }
+
+export type Repo = { id: string, workingPath: string, upstreamUrl: string, defaultBranch: string }
+
+/** one agent call; a column the db left NULL is null */
+export type Invocation = {
+  step: string, round: number, purpose: string, workloadLines: number | null,
+  input: number | null, output: number | null, cacheRead: number | null, cacheWrite: number | null,
+}
+
 /**
- * @param {string} noMistakesHome
- * @returns {Branch[]}
- * @throws {Error} naming the db path when it does not exist
+ * `steps` maps a step name to its rounds in round order; `completedAt` is the latest
+ *   `step_results.completed_at`, null when no step recorded one
  */
-export function readBranches(noMistakesHome) {
+export type Run = {
+  id: string, status: string, createdAt: number, headSha: string, noMistakesVersion: string | null,
+  parkedMs: number | null, completedAt: number | null,
+  steps: Map<string, Round[]>, invocations: Invocation[],
+}
+
+export type Branch = { repo: Repo, branch: string, runs: Run[] }
+
+/**
+ * @throws naming the db path when it does not exist
+ */
+export function readBranches(noMistakesHome: string): Branch[] {
   const dbPath = join(noMistakesHome, 'state.sqlite')
   if (!existsSync(dbPath)) throw new Error(`no-mistakes state db not found: ${dbPath}`)
   const db = new DatabaseSync(dbPath, { readOnly: true })
@@ -39,11 +47,9 @@ export function readBranches(noMistakesHome) {
 /**
  * Every repo no-mistakes knows, including one with no runs.
  *
- * @param {string} noMistakesHome
- * @returns {Repo[]}
- * @throws {Error} naming the db path when it does not exist
+ * @throws naming the db path when it does not exist
  */
-export function readRepos(noMistakesHome) {
+export function readRepos(noMistakesHome: string): Repo[] {
   const dbPath = join(noMistakesHome, 'state.sqlite')
   if (!existsSync(dbPath)) throw new Error(`no-mistakes state db not found: ${dbPath}`)
   const db = new DatabaseSync(dbPath, { readOnly: true })
@@ -54,13 +60,8 @@ export function readRepos(noMistakesHome) {
   }
 }
 
-/**
- * @param {DatabaseSync} db
- * @returns {Map<string, Repo>}
- */
-function collectRepos(db) {
-  /** @type {Map<string, Repo>} */
-  const repos = new Map()
+function collectRepos(db: DatabaseSync): Map<string, Repo> {
+  const repos = new Map<string, Repo>()
   for (const row of db.prepare('SELECT id, working_path, upstream_url, default_branch FROM repos').all()) {
     repos.set(String(row.id), {
       id: String(row.id),
@@ -72,14 +73,11 @@ function collectRepos(db) {
   return repos
 }
 
-/** @param {DatabaseSync} db */
-function collect(db) {
+function collect(db: DatabaseSync) {
   const repos = collectRepos(db)
 
-  /** @type {Map<string, Branch>} */
-  const branches = new Map()
-  /** @type {Map<string, Run>} */
-  const runs = new Map()
+  const branches = new Map<string, Branch>()
+  const runs = new Map<string, Run>()
   const runRows = db
     .prepare(
       `SELECT id, repo_id, branch, head_sha, status, created_at, parked_ms, no_mistakes_version
@@ -93,8 +91,7 @@ function collect(db) {
       if (!repo) throw new Error(`run ${row.id} names repo ${row.repo_id}, which the repos table lacks`)
       branches.set(key, { repo, branch: String(row.branch), runs: [] })
     }
-    /** @type {Run} */
-    const run = {
+    const run: Run = {
       id: String(row.id),
       status: String(row.status),
       createdAt: Number(row.created_at),
@@ -158,18 +155,11 @@ function collect(db) {
   return [...branches.values()]
 }
 
-/** @param {unknown} value */
-function nullableNumber(value) {
+function nullableNumber(value: unknown) {
   return value == null ? null : Number(value)
 }
 
-/**
- * @param {unknown} json
- * @param {string} runId
- * @param {string} step
- * @returns {Finding[]}
- */
-function parseFindings(json, runId, step) {
+function parseFindings(json: unknown, runId: string, step: string): Finding[] {
   if (json == null) return []
   try {
     return JSON.parse(String(json)).findings ?? []

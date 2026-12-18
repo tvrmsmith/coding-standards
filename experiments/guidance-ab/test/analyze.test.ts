@@ -9,26 +9,25 @@
  */
 import { join } from 'node:path'
 import test from 'node:test'
+import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { analyze } from '../analyze.ts'
+import type { AspectReport } from '../sources/review-ab.ts'
+import type { Interval } from '../stats.ts'
+import type { Cell, Rule } from '../summary.ts'
 import { armSummaryWorld, buildWorld } from './fixture.ts'
+import type { Invocation, LogRow, Repo, Round, Run, Session, World } from './fixture.ts'
 
 const LOADS_STANDARDS = ['coding-standards:coding-standards']
 
 /**
- * @param {Partial<import('./fixture.ts').Repo>} [repo] overrides for the widgets repo
- * @param {{ sessions?: import('./fixture.ts').Session[] }} [rest]
- * @returns {import('./fixture.ts').World}
+ * @param repo overrides for the widgets repo
  */
-function widgets(repo = {}, { sessions = [widgetsSession()] } = {}) {
+function widgets(repo: Partial<Repo> = {}, { sessions = [widgetsSession()] }: { sessions?: Session[] } = {}): World {
   return { repos: [widgetsRepo(repo)], sessions }
 }
 
-/**
- * @param {Partial<import('./fixture.ts').Repo>} [overrides]
- * @returns {import('./fixture.ts').Repo}
- */
-function widgetsRepo(overrides = {}) {
+function widgetsRepo(overrides: Partial<Repo> = {}): Repo {
   return {
     id: 'r1',
     upstream: 'git@github-personal:Acme/Widgets.git',
@@ -39,28 +38,18 @@ function widgetsRepo(overrides = {}) {
   }
 }
 
-/** @param {Partial<import('./fixture.ts').Session>} [overrides] */
-function widgetsSession(overrides = {}) {
+function widgetsSession(overrides: Partial<Session> = {}) {
   return { id: 's1', cwd: 'checkouts/widgets', branch: 'feat-a', skills: LOADS_STANDARDS, ...overrides }
 }
 
 /**
  * A feat-a run whose review step has the given rounds.
- *
- * @param {string} id
- * @param {number} createdAt
- * @param {...import('./fixture.ts').Round} rounds
- * @returns {import('./fixture.ts').Run}
  */
-function reviewedRun(id, createdAt, ...rounds) {
+function reviewedRun(id: string, createdAt: number, ...rounds: Round[]): Run {
   return { id, branch: 'feat-a', createdAt, version: '1.2.3', steps: { review: rounds } }
 }
 
-/**
- * @param {import('node:test').TestContext} t
- * @param {import('./fixture.ts').World} world
- */
-function history(t, world) {
+function history(t: TestContext, world: World) {
   return analyze({ mode: 'history', paths: buildWorld(t, world) })
 }
 
@@ -163,10 +152,9 @@ test('the first run is the earliest run with a review round 1', (t) => {
 })
 
 /**
- * @param {import('node:test').TestContext} t
- * @param {import('./fixture.ts').Round[]} [lint] the first run's lint rounds, or no lint step
+ * @param lint the first run's lint rounds, or no lint step
  */
-function lintFirstRun(t, lint) {
+function lintFirstRun(t: TestContext, lint?: Round[]) {
   const run = reviewedRun('run1', 1000, [])
   if (lint) run.steps = { ...run.steps, lint }
   return history(t, widgets({ runs: [run] })).branches[0].metrics.lintFirstRun
@@ -221,10 +209,9 @@ test('pipeline tokens are null when every invocation lacks token counts', (t) =>
 })
 
 /**
- * @param {import('node:test').TestContext} t
- * @param {import('./fixture.ts').Invocation[]} invocations the first run's invocations
+ * @param invocations the first run's invocations
  */
-function stratum(t, invocations) {
+function stratum(t: TestContext, invocations: Invocation[]) {
   const run = { ...reviewedRun('run1', 1000, []), invocations }
   return history(t, widgets({ runs: [run] })).branches[0].stratum
 }
@@ -348,12 +335,8 @@ const FIRST_RUN_AT = 1790000000
 
 /**
  * The shared world of the transcript cases: `feat-a` with one run and a session on its checkout.
- *
- * @param {Partial<import('./fixture.ts').Session>} session
- * @param {Partial<import('./fixture.ts').Repo>} [repo]
- * @returns {import('./fixture.ts').World}
  */
-function transcriptWorld(session, repo = {}) {
+function transcriptWorld(session: Partial<Session>, repo: Partial<Repo> = {}): World {
   const run = reviewedRun('run1', FIRST_RUN_AT, [{ id: 'naming', severity: 'warning' }])
   return widgets({ runs: [run], ...repo }, { sessions: [widgetsSession({ skills: [], ...session })] })
 }
@@ -398,7 +381,7 @@ test('total cost adds the implementation and pipeline costs', (t) => {
 })
 
 test('a load after the first run began does not count', (t) => {
-  const loadAt = (/** @type {string} */ at) => history(t, transcriptWorld({ entries: [{ at, skills: LOADS_STANDARDS }] }))
+  const loadAt = (at: string) => history(t, transcriptWorld({ entries: [{ at, skills: LOADS_STANDARDS }] }))
 
   const late = loadAt('2026-09-21T14:13:21.000Z').branches[0]
   assert.equal(late.group, 'not-loaded')
@@ -407,7 +390,7 @@ test('a load after the first run began does not count', (t) => {
 })
 
 test('a load inside a review subagent does not count', (t) => {
-  const loadIn = (/** @type {string} */ name) => {
+  const loadIn = (name: string) => {
     const subagent = { id: 'a1', name, entries: [{ skills: LOADS_STANDARDS }] }
     return history(t, transcriptWorld({ entries: [M2], subagents: [subagent] })).branches[0].group
   }
@@ -421,7 +404,7 @@ test('a subagent whose meta file does not parse is skipped and counted', (t) => 
   const report = history(t, transcriptWorld({ entries: [M2], subagents: [subagent] }))
 
   assert.equal(report.branches[0].group, 'not-loaded')
-  assert.equal(report.branches[0].metrics.implTokens.input, 1)
+  assert.equal(report.branches[0].metrics.implTokens?.input, 1)
   assert.deepEqual(report.sources.projects, { present: true, rows: 1, skipped: 1 })
 })
 
@@ -436,7 +419,7 @@ test('a no-mistakes gate session directory is never read', (t) => {
   const report = history(t, { ...world, sessions: [own, gate] })
 
   assert.equal(report.branches[0].group, 'not-loaded')
-  assert.equal(report.branches[0].metrics.implTokens.input, 1)
+  assert.equal(report.branches[0].metrics.implTokens?.input, 1)
 })
 
 test('a segment outside every checkout takes its repo from the session pr-link', (t) => {
@@ -463,11 +446,8 @@ test('a segment with no pr-link takes the one repo whose name is a path segment 
 /**
  * Two no-mistakes repo rows sharing the widgets upstream: r1 at the widgets checkout with no run, and
  * r1b at a second checkout holding the feat-a run.
- *
- * @param {Partial<import('./fixture.ts').Session>} session
- * @returns {import('./fixture.ts').World}
  */
-function twinRowsWorld(session) {
+function twinRowsWorld(session: Partial<Session>): World {
   return {
     repos: [widgetsRepo({ runs: [] }), widgetsRepo({ id: 'r1b', workingPath: 'checkouts/widgets-b' })],
     sessions: [widgetsSession(session)],
@@ -521,7 +501,7 @@ test('a session that switches branches counts each segment on its own branch', (
   const branch = history(t, transcriptWorld({ entries })).branches[0]
 
   assert.equal(branch.group, 'loaded')
-  assert.equal(branch.metrics.implTokens.input, 5)
+  assert.equal(branch.metrics.implTokens?.input, 5)
 })
 
 test('wall time runs from the first transcript line to the last step completion, less parked time', (t) => {
@@ -570,46 +550,28 @@ const UPSTREAM = 'git@github-personal:Acme/Widgets.git'
 const SEGMENT_AT = '1970-01-01T00:25:00.000Z'
 
 /**
- * @param {string} branch
- * @param {number} ts epoch seconds
- * @param {string} arm
- * @param {string} [sessionId]
+ * @param ts epoch seconds
  */
-function armRow(branch, ts, arm, sessionId = `s-${branch.slice(-1)}`) {
+function armRow(branch: string, ts: number, arm: string, sessionId: string = `s-${branch.slice(-1)}`) {
   return { ts, session_id: sessionId, repo: UPSTREAM, branch, arm }
 }
 
-/**
- * @param {string} branch
- * @param {number} [createdAt]
- * @returns {import('./fixture.ts').Run}
- */
-function armRun(branch, createdAt = 2000) {
+function armRun(branch: string, createdAt: number = 2000): Run {
   return { ...reviewedRun(`run-${branch}`, createdAt, []), branch }
 }
 
-/**
- * @param {string} branch
- * @param {Partial<import('./fixture.ts').Session>} [overrides]
- * @returns {import('./fixture.ts').Session}
- */
-function armSession(branch, overrides = {}) {
+function armSession(branch: string, overrides: Partial<Session> = {}): Session {
   const id = `s-${branch.slice(-1)}`
   return { id, cwd: 'checkouts/widgets', branch, entries: [{ at: SEGMENT_AT, skills: LOADS_STANDARDS }], ...overrides }
 }
 
-/** @param {string[]} names */
-function armBranches(...names) {
+function armBranches(...names: string[]) {
   return Object.fromEntries(names.map((name) => [name, { files: { 'src/app.ts': 3 } }]))
 }
 
 const ARM_ROWS = [armRow('feat-a', 1000, 'review-only'), armRow('feat-b', 1100, 'guidance')]
 
-/**
- * @param {Partial<import('./fixture.ts').World>} [overrides]
- * @returns {import('./fixture.ts').World}
- */
-function armWorld(overrides = {}) {
+function armWorld(overrides: Partial<World> = {}): World {
   return {
     repos: [widgetsRepo({ branches: armBranches('feat-a', 'feat-b'), runs: [armRun('feat-a'), armRun('feat-b')] })],
     sessions: [armSession('feat-a'), armSession('feat-b')],
@@ -618,11 +580,7 @@ function armWorld(overrides = {}) {
   }
 }
 
-/**
- * @param {import('node:test').TestContext} t
- * @param {import('./fixture.ts').World} world
- */
-function arm(t, world) {
+function arm(t: TestContext, world: World) {
   return analyze({ mode: 'arm', paths: buildWorld(t, world) })
 }
 
@@ -643,6 +601,7 @@ test('a missing arm log throws naming its path', (t) => {
   const paths = buildWorld(t, armWorld({ arms: undefined }))
 
   assert.throws(() => analyze({ mode: 'arm', paths }), (error) => {
+    assert.ok(error instanceof Error)
     assert.ok(error.message.includes(join(paths.stateDir, 'arms.jsonl')), error.message)
     return true
   })
@@ -680,6 +639,7 @@ test('an arm branch whose earliest transcript predates the hook is excluded', (t
 test('an arm branch with no transcript stays in with its transcript metrics null', (t) => {
   const report = arm(t, armWorld({ sessions: [armSession('feat-a')] }))
   const featB = report.branches.find(({ branch }) => branch === 'feat-b')
+  assert.ok(featB)
 
   assert.equal(featB.group, 'guidance')
   assert.equal(featB.compliance, null)
@@ -692,6 +652,7 @@ test('an arm branch whose session sits outside every checkout takes its repo fro
   const elsewhere = armSession('feat-b', { cwd: '/elsewhere/x' })
   const report = arm(t, armWorld({ sessions: [armSession('feat-a'), elsewhere] }))
   const featB = report.branches.find(({ branch }) => branch === 'feat-b')
+  assert.ok(featB)
 
   assert.equal(featB.compliance, true)
 })
@@ -700,7 +661,7 @@ test('a logged arm that differs from the hash of its repo and branch is a hash m
   const arms = [...ARM_ROWS, armRow('feat-a', 1300, 'guidance', 's-a2'), armRow('feat-a', 1400, 'guidance', 's-a3')]
   const report = arm(t, armWorld({ arms }))
 
-  assert.equal(report.branches.find(({ branch }) => branch === 'feat-a').group, 'review-only')
+  assert.equal(report.branches.find(({ branch }) => branch === 'feat-a')?.group, 'review-only')
   assert.deepEqual(report.armCheck.hashMismatches, [
     { repo: 'acme/widgets', branch: 'feat-a', logged: 'guidance', computed: 'review-only' },
   ])
@@ -718,18 +679,11 @@ test('history mode with an arm log excludes a branch whose first run postdates t
   assert.equal(report.armCheck, null)
 })
 
-/**
- * @param {number} ts
- * @param {string} lang
- * @param {Record<string, number>} findings
- * @param {Record<string, unknown>} [rest]
- */
-function lintRow(ts, lang, findings, rest = {}) {
+function lintRow(ts: number, lang: string, findings: Record<string, number>, rest: Record<string, unknown> = {}) {
   return { ts, repo: UPSTREAM, branch: 'feat-b', head: 'h1', lang, mode: 'staged', gate: false, blocked: false, findings, ...rest }
 }
 
-/** @param {{ branches: { branch: string, metrics: Record<string, any> }[] }} report */
-function lintByBranch(report) {
+function lintByBranch(report: { branches: { branch: string, metrics: { lintPreCommit: number | null, blockedCommits: number | null } }[] }) {
   return Object.fromEntries(report.branches.map(({ branch, metrics }) => [branch, [metrics.lintPreCommit, metrics.blockedCommits]]))
 }
 
@@ -826,25 +780,15 @@ test('a malformed arm log line is skipped and counted among valid rows', (t) => 
 const RUN1 = '01J00000000000000000RUN001'
 const RUN2 = '01J00000000000000000RUN002'
 
-/**
- * @param {string} run
- * @param {number} ts
- * @param {string} repo
- * @param {Record<string, [string, string | null]>} arms
- */
-function assignRow(run, ts, repo, arms) {
+function assignRow(run: string, ts: number, repo: string, arms: Record<string, [string, string | null]>) {
   return { kind: 'assign', run, ts, repo, head: 'abc1234', arms }
 }
 
 /**
- * @param {string} run
- * @param {number} ts
- * @param {string} aspect
- * @param {string} arm
- * @param {[number, number, number]} severities critical, important, suggestion
- * @param {Record<string, number | null>} [tokens] every field null when omitted
+ * @param severities critical, important, suggestion
+ * @param tokens every field null when omitted
  */
-function resultRow(run, ts, aspect, arm, [critical, important, suggestion], tokens = {}) {
+function resultRow(run: string, ts: number, aspect: string, arm: string, [critical, important, suggestion]: [number, number, number], tokens: Record<string, number | null> = {}) {
   const all = { in: null, cw: null, cr: null, out: null, think: null, ...tokens }
   return { kind: 'result', run, ts, aspect, arm, critical, important, suggestion, tokens: all, seconds: 1, model: null }
 }
@@ -855,7 +799,7 @@ const REVIEW_RUNS = [
   { ...reviewedRun(RUN2, 2000, []) },
 ]
 
-const STANDARDS_ARM = { standards: ['general-purpose', null] }
+const STANDARDS_ARM: Record<string, [string, string | null]> = { standards: ['general-purpose', null] }
 
 const TRACER_REVIEW_AB = [
   assignRow('aaaa0001', 100, RUN1, STANDARDS_ARM),
@@ -864,17 +808,14 @@ const TRACER_REVIEW_AB = [
   resultRow('bbbb0001', 51, 'standards', 'low-effort', [9, 9, 9]),
 ]
 
-/**
- * @param {import('node:test').TestContext} t
- * @param {import('./fixture.ts').LogRow[]} reviewAb
- */
-function reviewAbReport(t, reviewAb) {
+function reviewAbReport(t: TestContext, reviewAb: LogRow[]) {
   return history(t, { ...widgets({ runs: REVIEW_RUNS }), reviewAb })
 }
 
-/** @param {{ branches: { branch: string, aspects: any }[] }} report */
-function featAAspects(report) {
-  return report.branches.find(({ branch }) => branch === 'feat-a').aspects
+function featAAspects(report: { branches: { branch: string, aspects: Record<string, AspectReport | null> }[] }) {
+  const featA = report.branches.find(({ branch }) => branch === 'feat-a')
+  assert.ok(featA)
+  return featA.aspects
 }
 
 test('a branch takes its aspects from the first review assign, with cost priced from the kept result', (t) => {
@@ -923,8 +864,8 @@ test('severities come from the earliest assign on the first run, while cost sums
     resultRow('aaaa0002', 201, 'standards', 'general-purpose', [0, 0, 0], { in: 5, cw: null, cr: null, out: 1, think: 0 }),
   ])
 
-  assert.equal(featAAspects(report).standards.critical, 1)
-  assert.equal(featAAspects(report).standards.cost, 345)
+  assert.equal(featAAspects(report).standards?.critical, 1)
+  assert.equal(featAAspects(report).standards?.cost, 345)
 })
 
 test('an assign on a later run adds cost but not severities', (t) => {
@@ -934,8 +875,8 @@ test('an assign on a later run adds cost but not severities', (t) => {
     resultRow('aaaa0003', 301, 'standards', 'general-purpose', [7, 0, 0], { in: 1, cw: 0, cr: 0, out: 0, think: 0 }),
   ])
 
-  assert.equal(featAAspects(report).standards.critical, 1)
-  assert.equal(featAAspects(report).standards.cost, 336)
+  assert.equal(featAAspects(report).standards?.critical, 1)
+  assert.equal(featAAspects(report).standards?.cost, 336)
 })
 
 test('a first assign whose aspect has no result reports null instead of falling forward', (t) => {
@@ -954,8 +895,8 @@ test('a later duplicate result for the same assign and aspect is ignored, cost i
     resultRow('aaaa0001', 105, 'standards', 'general-purpose', [5, 0, 0], { in: 1000, cw: 0, cr: 0, out: 0, think: 0 }),
   ])
 
-  assert.equal(featAAspects(report).standards.critical, 1)
-  assert.equal(featAAspects(report).standards.cost, 335)
+  assert.equal(featAAspects(report).standards?.critical, 1)
+  assert.equal(featAAspects(report).standards?.cost, 335)
 })
 
 test('a branch with no assign on its first run has no aspects', (t) => {
@@ -974,7 +915,7 @@ test('a missing review-ab log leaves every branch with no aspects', (t) => {
 test('a malformed review-ab line is skipped and counted among valid rows', (t) => {
   const report = reviewAbReport(t, [...TRACER_REVIEW_AB, '{"kind":"result",'])
 
-  assert.equal(featAAspects(report).standards.critical, 1)
+  assert.equal(featAAspects(report).standards?.critical, 1)
   assert.equal(report.sources.reviewAb.skipped, 1)
 })
 
@@ -1011,8 +952,8 @@ test('a summary cell holds the count, median, mean and share of non-zero values,
   const loaded = [0, 1, 2, 3, 9]
   const notLoaded = [0, 1, 3, 6, 15]
   const errors = [...loaded, ...notLoaded]
-  const name = (/** @type {number} */ i) => `feat-${i}`
-  const errorRound = (/** @type {number} */ count) => Array.from({ length: count }, (_, i) => ({ id: `error-${i + 1}`, severity: 'error' }))
+  const name = (i: number) => `feat-${i}`
+  const errorRound = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `error-${i + 1}`, severity: 'error' }))
   const paths = buildWorld(t, {
     repos: [
       widgetsRepo({
@@ -1023,8 +964,8 @@ test('a summary cell holds the count, median, mean and share of non-zero values,
     sessions: errors.map((_, i) => widgetsSession({ id: `s${i}`, branch: name(i), skills: i < loaded.length ? LOADS_STANDARDS : [] })),
   })
   const report = analyze({ mode: 'history', paths, seed: 1 })
-  const point = (/** @type {Record<string, any>} */ cell) => ({ n: cell.n, median: cell.median, mean: cell.mean, shareNonzero: cell.shareNonzero })
-  const intervals = (/** @type {Record<string, any>} */ cell) => ({ medianCi: cell.medianCi, meanCi: cell.meanCi })
+  const point = (cell: Cell) => ({ n: cell.n, median: cell.median, mean: cell.mean, shareNonzero: cell.shareNonzero })
+  const intervals = (cell: { medianCi: Interval, meanCi: Interval }) => ({ medianCi: cell.medianCi, meanCi: cell.meanCi })
 
   assert.deepEqual(point(report.summary.loaded.reviewError), { n: 5, median: 2, mean: 3, shareNonzero: 0.8 })
   assert.deepEqual(point(report.summary['not-loaded'].reviewError), { n: 5, median: 3, mean: 5, shareNonzero: 0.8 })
@@ -1065,8 +1006,8 @@ test('with no decision rule set the verdict is not-set', (t) => {
 })
 
 test('the verdict favours the arm whose diff interval clears the margin', (t) => {
-  const rule = { metric: 'reviewError', statistic: 'median', favour: 'lower', margin: 1 }
-  const outcome = (/** @type {object} */ world, /** @type {typeof rule} */ chosen) =>
+  const rule: Rule = { metric: 'reviewError', statistic: 'median', favour: 'lower', margin: 1 }
+  const outcome = (world: World, chosen: Rule) =>
     analyze({ mode: 'arm', paths: buildWorld(t, world), rule: chosen }).verdict.outcome
 
   assert.equal(outcome(armSummaryWorld(), rule), 'review-only')
@@ -1081,7 +1022,7 @@ test('a history report has no verdict', (t) => {
 })
 
 test('the stratum cut holds a cell per group and metric for the branches of that size', (t) => {
-  const workload = { 'feat-b': 40, 'feat-e': 600, 'feat-a': 50, 'feat-c': 700 }
+  const workload: Record<string, number> = { 'feat-b': 40, 'feat-e': 600, 'feat-a': 50, 'feat-c': 700 }
   const report = arm(t, armSummaryWorld({ run: (name) => ({ invocations: [{ workloadLines: workload[name] }] }) }))
 
   assert.equal(report.byStratum.small.guidance.reviewError.n, 1)
@@ -1090,7 +1031,7 @@ test('the stratum cut holds a cell per group and metric for the branches of that
 
 /** Review-ab rows giving every arm-world branch a standards result whose arm and criticals follow its group. */
 function aspectLog() {
-  const standards = { 'feat-b': ['general-purpose', 2], 'feat-e': ['general-purpose', 2], 'feat-a': ['low-effort', 0], 'feat-c': ['low-effort', 0] }
+  const standards: Record<string, [string, number]> = { 'feat-b': ['general-purpose', 2], 'feat-e': ['general-purpose', 2], 'feat-a': ['low-effort', 0], 'feat-c': ['low-effort', 0] }
   return Object.entries(standards).flatMap(([name, [arm, critical]], i) => [
     assignRow(`ab-${name}`, 100 + i, `run-${name}`, { standards: [arm, null], simplification: ['general-purpose', null] }),
     resultRow(`ab-${name}`, 200 + i, 'standards', arm, [critical, 0, 0]),
@@ -1111,7 +1052,7 @@ test('the aspect cuts report each aspect per group, and the non-pinned ones per 
 
 test('the section cut counts a tag for every branch in the group, zero where it is absent', (t) => {
   const tagged = ['[Naming] one', '[Naming] two'].map((description, i) => ({ id: `n${i}`, severity: 'info', description }))
-  const run = (/** @type {string} */ name) => (name === 'feat-b' ? { steps: { review: [tagged] } } : {})
+  const run = (name: string) => (name === 'feat-b' ? { steps: { review: [tagged] } } : {})
   const report = arm(t, armSummaryWorld({ run }))
 
   const naming = report.bySection.Naming.guidance
@@ -1122,7 +1063,7 @@ test('the section cut counts a tag for every branch in the group, zero where it 
 
 test('an aspect is pinned when its most common arm covers at least 95% of its kept results', (t) => {
   /** One unjoined assign and result per row, since a run keeps one result per aspect. */
-  const elsewhere = (/** @type {string} */ aspect, /** @type {string} */ arm, /** @type {number} */ count) =>
+  const elsewhere = (aspect: string, arm: string, count: number) =>
     Array.from({ length: count }, (_, i) => {
       const run = `${aspect}-${arm}-${i}`.replace(/\W/g, '')
       return [assignRow(run, 10, 'unknown', {}), resultRow(run, 11, aspect, arm, [0, 0, 0])]
@@ -1137,20 +1078,20 @@ test('an aspect is pinned when its most common arm covers at least 95% of its ke
     ...elsewhere('standards', 'low-effort', 1),
   ])
 
-  assert.equal(featAAspects(report).comments.pinned, true)
-  assert.equal(featAAspects(report).standards.pinned, false)
+  assert.equal(featAAspects(report).comments?.pinned, true)
+  assert.equal(featAAspects(report).standards?.pinned, false)
 })
 
 test('the small stratum ends at 99 lines and medium starts at 100', (t) => {
-  const review = (/** @type {number} */ workloadLines) => [{ step: 'review', round: 1, purpose: 'review', workloadLines }]
+  const review = (workloadLines: number) => [{ step: 'review', round: 1, purpose: 'review', workloadLines }]
 
   assert.equal(stratum(t, review(99)), 'small')
   assert.equal(stratum(t, review(100)), 'medium')
 })
 
 test('a diff interval that only touches the margin is inconclusive on either side', (t) => {
-  const rule = { metric: 'reviewError', statistic: 'median', favour: 'lower', margin: 2 }
-  const outcome = (/** @type {object} */ world) => analyze({ mode: 'arm', paths: buildWorld(t, world), rule }).verdict.outcome
+  const rule: Rule = { metric: 'reviewError', statistic: 'median', favour: 'lower', margin: 2 }
+  const outcome = (world: World) => analyze({ mode: 'arm', paths: buildWorld(t, world), rule }).verdict.outcome
 
   assert.equal(outcome(armSummaryWorld()), 'inconclusive')
   assert.equal(outcome(armSummaryWorld({ errors: { guidance: 1, 'review-only': 3 } })), 'inconclusive')

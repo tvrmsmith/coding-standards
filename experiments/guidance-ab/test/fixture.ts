@@ -4,55 +4,93 @@
  *
  * Every relative path in the description (a repo's `workingPath`, a session's `cwd`) resolves
  * against the world's root, so a test can write `checkouts/widgets` and match it on both sides.
- *
- * @typedef {{ id: string, severity: string, file?: string, line?: number, description?: string }} Finding
- * @typedef {Finding[] | null} Round one step round's findings; null writes `"findings": null`
- * @typedef {{
- *   step?: string, round?: number, purpose?: string, workloadLines?: number,
- *   input?: number, output?: number, cacheRead?: number, cacheWrite?: number,
- * }} Invocation an `agent_invocations` row; an omitted token count is NULL
- * @typedef {{
- *   id: string, branch: string, status?: string, createdAt: number, version?: string,
- *   steps?: Record<string, Round[]>, invocations?: Invocation[],
- *   parkedMs?: number, completedAt?: Record<string, number>,
- * }} Run `steps` maps a step name to its rounds, round 1 first; the head is the branch's head commit.
- *   `completedAt` maps a step name to its `completed_at` epoch seconds, which defaults to `createdAt`;
- *   an omitted `parkedMs` is NULL
- * @typedef {{ files: Record<string, number>, inBare?: boolean }} Branch one commit off the default
- *   branch appending the given line count to each file; `inBare: false` leaves it out of the bare repo
- * @typedef {{
- *   id: string, upstream: string, defaultBranch?: string, workingPath: string,
- *   base?: Record<string, number>, branches?: Record<string, Branch>, checkout?: boolean,
- *   runs?: Run[],
- * }} Repo `checkout: true` also clones every branch into a non-bare repo at `workingPath`
- * @typedef {{ input?: number, output?: number, cacheRead?: number, cacheWrite?: number }} Usage
- * @typedef {{
- *   at?: string, cwd?: string, branch?: string, messageId?: string, usage?: Usage,
- *   skills?: string[], repeat?: number, raw?: string, stringMessage?: string,
- * }} Entry assistant line(s) of a transcript. `at` is an ISO timestamp, `cwd` and `branch` default to
- *   the session's, `usage` defaults to one input and one output token, and `repeat` writes the line
- *   that many times, as streaming does for one message. `raw` writes its text verbatim instead,
- *   and `stringMessage` writes a line whose `message` is a string
- * @typedef {{ id: string, name: string, entries: Entry[], meta?: string }} Subagent a subagent file under
- *   the session, with a `.meta.json` carrying `name`; `meta` writes its text verbatim as the meta file instead
- * @typedef {{
- *   id: string, cwd: string, branch: string, skills?: string[], entries?: Entry[],
- *   subagents?: Subagent[], prRepository?: string, dir?: string,
- * }} Session one transcript. Without `entries` it is a single assistant line that calls the Skill tool
- *   once per entry in `skills`. `prRepository` adds a `pr-link` line, and `dir` names the project
- *   directory instead of the one derived from `cwd`
- * @typedef {Record<string, unknown> | string} LogRow one line of a state-dir log; a string is written verbatim
- * @typedef {{
- *   repos?: Repo[], sessions?: Session[], db?: boolean, arms?: LogRow[], lint?: LogRow[], reviewAb?: LogRow[],
- * }} World `db: false` writes no state.sqlite; `arms` and `lint` write `arms.jsonl` and
- *   `lint-runs.jsonl` into the state dir, `reviewAb` writes `review-ab.jsonl` outside it, and an
- *   omitted list writes no file
  */
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import type { TestContext } from 'node:test'
+
+export type Finding = { id: string, severity: string, file?: string, line?: number, description?: string }
+
+/** one step round's findings; null writes `"findings": null` */
+export type Round = Finding[] | null
+
+/** an `agent_invocations` row; an omitted token count is NULL */
+export type Invocation = {
+  step?: string, round?: number, purpose?: string, workloadLines?: number,
+  input?: number, output?: number, cacheRead?: number, cacheWrite?: number,
+}
+
+/**
+ * `steps` maps a step name to its rounds, round 1 first; the head is the branch's head commit.
+ *   `completedAt` maps a step name to its `completed_at` epoch seconds, which defaults to `createdAt`;
+ *   an omitted `parkedMs` is NULL
+ */
+export type Run = {
+  id: string, branch: string, status?: string, createdAt: number, version?: string,
+  steps?: Record<string, Round[]>, invocations?: Invocation[],
+  parkedMs?: number, completedAt?: Record<string, number>,
+}
+
+/**
+ * one commit off the default
+ *   branch appending the given line count to each file; `inBare: false` leaves it out of the bare repo
+ */
+export type Branch = { files: Record<string, number>, inBare?: boolean }
+
+/** `checkout: true` also clones every branch into a non-bare repo at `workingPath` */
+export type Repo = {
+  id: string, upstream: string, defaultBranch?: string, workingPath: string,
+  base?: Record<string, number>, branches?: Record<string, Branch>, checkout?: boolean,
+  runs?: Run[],
+}
+
+export type Usage = { input?: number, output?: number, cacheRead?: number, cacheWrite?: number }
+
+/**
+ * assistant line(s) of a transcript. `at` is an ISO timestamp, `cwd` and `branch` default to
+ *   the session's, `usage` defaults to one input and one output token, and `repeat` writes the line
+ *   that many times, as streaming does for one message. `raw` writes its text verbatim instead,
+ *   and `stringMessage` writes a line whose `message` is a string
+ */
+export type Entry = {
+  at?: string, cwd?: string, branch?: string, messageId?: string, usage?: Usage,
+  skills?: string[], repeat?: number, raw?: string, stringMessage?: string,
+}
+
+/**
+ * a subagent file under
+ *   the session, with a `.meta.json` carrying `name`; `meta` writes its text verbatim as the meta file instead
+ */
+export type Subagent = { id: string, name: string, entries: Entry[], meta?: string }
+
+/**
+ * one transcript. Without `entries` it is a single assistant line that calls the Skill tool
+ *   once per entry in `skills`. `prRepository` adds a `pr-link` line, and `dir` names the project
+ *   directory instead of the one derived from `cwd`
+ */
+export type Session = {
+  id: string, cwd: string, branch: string, skills?: string[], entries?: Entry[],
+  subagents?: Subagent[], prRepository?: string, dir?: string,
+}
+
+/** one line of a state-dir log; a string is written verbatim */
+export type LogRow = Record<string, unknown> | string
+
+/**
+ * `db: false` writes no state.sqlite; `arms` and `lint` write `arms.jsonl` and
+ *   `lint-runs.jsonl` into the state dir, `reviewAb` writes `review-ab.jsonl` outside it, and an
+ *   omitted list writes no file
+ */
+export type World = {
+  repos?: Repo[], sessions?: Session[], db?: boolean, arms?: LogRow[], lint?: LogRow[], reviewAb?: LogRow[],
+}
+
+type Heads = { base: string, branches: Map<string, string> }
+
+type ArmSummaryWorld = Omit<World, 'arms'> & { arms: { ts: number, session_id: string, repo: string, branch: string, arm: string }[] }
 
 /** Column names and types as the real no-mistakes schema spells them, trimmed to what analyze reads. */
 const SCHEMA = `
@@ -98,13 +136,12 @@ const GIT_ENV = {
 }
 
 /**
- * @param {import('node:test').TestContext} t removes the world after the test
- * @param {World} world
+ * @param t removes the world after the test
  */
-export function buildWorld(t, { repos = [], sessions = [], db = true, arms, lint, reviewAb }) {
+export function buildWorld(t: TestContext, { repos = [], sessions = [], db = true, arms, lint, reviewAb }: World) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'guidance-ab-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const at = (/** @type {string} */ path) => (isAbsolute(path) ? path : join(root, path))
+  const at = (path: string) => (isAbsolute(path) ? path : join(root, path))
   const paths = {
     stateDir: join(root, 'state'),
     noMistakesHome: join(root, 'no-mistakes'),
@@ -122,11 +159,7 @@ export function buildWorld(t, { repos = [], sessions = [], db = true, arms, lint
   return paths
 }
 
-/**
- * @param {string} path
- * @param {LogRow[]} rows
- */
-function writeLog(path, rows) {
+function writeLog(path: string, rows: LogRow[]) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, `${rows.map((row) => (typeof row === 'string' ? row : JSON.stringify(row))).join('\n')}\n`)
 }
@@ -134,19 +167,15 @@ function writeLog(path, rows) {
 /**
  * Commits the repo's history in a scratch repo, then fetches it into the bare repo and the checkout.
  *
- * @param {string} root
- * @param {string} noMistakesHome
- * @param {Repo} repo
- * @param {(path: string) => string} at
- * @returns {{ base: string, branches: Map<string, string> }} commit shas
+ * @returns commit shas
  */
-function buildGit(root, noMistakesHome, repo, at) {
+function buildGit(root: string, noMistakesHome: string, repo: Repo, at: (path: string) => string): Heads {
   const { defaultBranch = 'main', base = { 'README.md': 1 }, branches = {} } = repo
   const scratch = join(root, 'scratch', repo.id)
   git(root, 'init', '-q', '-b', defaultBranch, scratch)
   commit(scratch, base, 'base')
   const baseSha = git(scratch, 'rev-parse', 'HEAD')
-  const shas = new Map()
+  const shas = new Map<string, string>()
   for (const [name, branch] of Object.entries(branches)) {
     git(scratch, 'checkout', '-q', '-b', name, defaultBranch)
     commit(scratch, branch.files, name)
@@ -168,11 +197,9 @@ function buildGit(root, noMistakesHome, repo, at) {
 }
 
 /**
- * @param {string} dir
- * @param {Record<string, number>} files line counts to append, creating a file that does not exist
- * @param {string} message
+ * @param files line counts to append, creating a file that does not exist
  */
-function commit(dir, files, message) {
+function commit(dir: string, files: Record<string, number>, message: string) {
   for (const [file, lines] of Object.entries(files)) {
     const path = join(dir, file)
     mkdirSync(dirname(path), { recursive: true })
@@ -182,21 +209,11 @@ function commit(dir, files, message) {
   git(dir, 'commit', '-q', '-m', message)
 }
 
-/**
- * @param {string} cwd
- * @param {...string} args
- */
-function git(cwd, ...args) {
+function git(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8' }).trim()
 }
 
-/**
- * @param {string} dbPath
- * @param {Repo[]} repos
- * @param {Map<string, { base: string, branches: Map<string, string> }>} heads
- * @param {(path: string) => string} at
- */
-function writeDb(dbPath, repos, heads, at) {
+function writeDb(dbPath: string, repos: Repo[], heads: Map<string, Heads>, at: (path: string) => string) {
   const db = new DatabaseSync(dbPath)
   db.exec(SCHEMA)
   const insertRepo = db.prepare('INSERT INTO repos VALUES (?, ?, ?, ?, 0)')
@@ -208,7 +225,7 @@ function writeDb(dbPath, repos, heads, at) {
   )
   for (const repo of repos) {
     const { defaultBranch = 'main', runs = [] } = repo
-    const sha = /** @type {{ base: string, branches: Map<string, string> }} */ (heads.get(repo.id))
+    const sha = heads.get(repo.id)!
     insertRepo.run(repo.id, at(repo.workingPath), repo.upstream, defaultBranch)
     for (const run of runs) {
       const { status = 'completed', createdAt, version = null, steps = {}, invocations = [] } = run
@@ -235,8 +252,7 @@ function writeDb(dbPath, repos, heads, at) {
   db.close()
 }
 
-/** @param {Round} findings */
-function findingsJson(findings) {
+function findingsJson(findings: Round) {
   const full = findings?.map(({ id, severity, file = 'src/app.ts', line = 1, description = id }) => ({
     id,
     severity,
@@ -252,12 +268,8 @@ const DEFAULT_AT = '1970-01-01T00:00:00.000Z'
 
 /**
  * Writes the transcript under the directory name Claude Code derives from the session's cwd.
- *
- * @param {string} projectsDir
- * @param {Session} session
- * @param {(path: string) => string} at
  */
-function writeSession(projectsDir, session, at) {
+function writeSession(projectsDir: string, session: Session, at: (path: string) => string) {
   const { id, cwd, skills = [], subagents = [], prRepository, dir = at(cwd).replace(/[^A-Za-z0-9]/g, '-') } = session
   const sessionDir = join(projectsDir, dir)
   mkdirSync(sessionDir, { recursive: true })
@@ -278,14 +290,7 @@ function writeSession(projectsDir, session, at) {
   }
 }
 
-/**
- * @param {Session} session
- * @param {Entry} entry
- * @param {boolean} sidechain
- * @param {(path: string) => string} at
- * @returns {string[]}
- */
-function entryLines(session, entry, sidechain, at) {
+function entryLines(session: Session, entry: Entry, sidechain: boolean, at: (path: string) => string): string[] {
   if (entry.raw != null) return [entry.raw]
   const { skills = [], usage = {}, repeat = 1 } = entry
   const { input = 1, output = 1, cacheRead = 0, cacheWrite = 0 } = usage
@@ -317,24 +322,23 @@ export const ARM_WORLD_UPSTREAM = 'git@github-personal:Acme/Widgets.git'
  * Each branch of the arm world with its arm, which is the first hex digit of the sha1 of
  * `<upstream>#<branch>`: `0-7` is guidance, `8-f` review-only.
  */
-const ARM_WORLD_ARMS = { 'feat-a': 'review-only', 'feat-b': 'guidance', 'feat-c': 'review-only', 'feat-e': 'guidance' }
+const ARM_WORLD_ARMS: Record<string, 'guidance' | 'review-only'> = { 'feat-a': 'review-only', 'feat-b': 'guidance', 'feat-c': 'review-only', 'feat-e': 'guidance' }
 
 /**
  * The description of a world with one arm-log row per branch at 1000, a first run at 2000 with a code
  * change, and a session that loads the skill at 1500. A branch's first review round carries as many
  * errors as its arm's entry in `errors`.
  *
- * @param {{
- *   errors?: Record<'guidance' | 'review-only', number>,
- *   run?: (branch: string) => Partial<Run>,
- *   withoutSession?: string[],
- *   lint?: LogRow[], reviewAb?: LogRow[],
- * }} [options] `run` overrides fields of a branch's run, and `withoutSession` names branches left with no transcript
- * @returns {World}
+ * @param options `run` overrides fields of a branch's run, and `withoutSession` names branches left with no transcript
  */
-export function armSummaryWorld({ errors = { guidance: 3, 'review-only': 1 }, run = () => ({}), withoutSession = [], lint, reviewAb } = {}) {
+export function armSummaryWorld({ errors = { guidance: 3, 'review-only': 1 }, run = () => ({}), withoutSession = [], lint, reviewAb }: {
+  errors?: Record<'guidance' | 'review-only', number>,
+  run?: (branch: string) => Partial<Run>,
+  withoutSession?: string[],
+  lint?: LogRow[], reviewAb?: LogRow[],
+} = {}): ArmSummaryWorld {
   const names = Object.keys(ARM_WORLD_ARMS)
-  const findings = (/** @type {number} */ count) => Array.from({ length: count }, (_, i) => ({ id: `error-${i + 1}`, severity: 'error' }))
+  const findings = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `error-${i + 1}`, severity: 'error' }))
   return {
     repos: [
       {

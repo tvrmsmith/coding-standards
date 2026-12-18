@@ -5,12 +5,10 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
 /**
- * @param {string[]} repos git dirs to try in order, bare or not; a path that does not exist is skipped
- * @param {string} head
- * @param {string} baseRef
- * @returns {string[] | null} paths changed since the merge base, or null when no repo has both commits
+ * @param repos git dirs to try in order, bare or not; a path that does not exist is skipped
+ * @returns paths changed since the merge base, or null when no repo has both commits
  */
-export function changedFiles(repos, head, baseRef) {
+export function changedFiles(repos: string[], head: string, baseRef: string): string[] | null {
   for (const repo of repos.filter((path) => existsSync(path))) {
     const base = gitOrNull(repo, 'merge-base', head, baseRef)
     if (base == null) continue
@@ -22,15 +20,12 @@ export function changedFiles(repos, head, baseRef) {
 
 /**
  * Runs git, answering null when git exits non-zero, which here means the repo lacks a commit or ref.
- *
- * @param {string} repo
- * @param {...string} args
  */
-function gitOrNull(repo, ...args) {
+function gitOrNull(repo: string, ...args: string[]) {
   try {
     return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   } catch (error) {
-    if (typeof (/** @type {{ status?: unknown }} */ (error).status) === 'number') return null
+    if (typeof (error as { status?: unknown }).status === 'number') return null
     throw error
   }
 }

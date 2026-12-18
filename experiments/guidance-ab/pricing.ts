@@ -3,12 +3,6 @@
  * costs stay comparable.
  */
 
-/**
- * @param {number} input
- * @param {number} cacheWrite
- * @param {number} cacheRead
- * @param {number} output
- */
-export function tokenCost(input, cacheWrite, cacheRead, output) {
+export function tokenCost(input: number, cacheWrite: number, cacheRead: number, output: number) {
   return input + cacheWrite * 1.25 + cacheRead * 0.1 + output * 5
 }

@@ -1,24 +1,22 @@
 /**
  * Reads the JSONL logs in the state directory: the arm log and the lint log.
- *
- * @typedef {import('./transcripts.ts').Source} Source
- * @typedef {{
- *   ts: number, repo: string, branch: string, head: string, lang: 'ts' | 'go' | 'dotnet',
- *   mode: 'staged' | 'since' | 'files', gate: boolean, blocked: boolean, findings: Record<string, number>,
- * }} LintRow `findings` maps a rule id to its count, empty for a clean run
  */
 import { existsSync, readFileSync } from 'node:fs'
+import type { Source } from './transcripts.ts'
+
+/** `findings` maps a rule id to its count, empty for a clean run */
+export type LintRow = {
+  ts: number, repo: string, branch: string, head: string, lang: 'ts' | 'go' | 'dotnet',
+  mode: 'staged' | 'since' | 'files', gate: boolean, blocked: boolean, findings: Record<string, number>,
+}
 
 /**
- * @param {string} path
- * @returns {{ rows: any[], source: Source }} no rows when the file does not exist; a line that is not
+ * @returns no rows when the file does not exist; a line that is not
  *   valid JSON is skipped and counted
  */
-export function readJsonl(path) {
-  /** @type {Source} */
-  const source = { present: existsSync(path), rows: 0, skipped: 0 }
-  /** @type {any[]} */
-  const rows = []
+export function readJsonl<Row>(path: string): { rows: Row[], source: Source } {
+  const source: Source = { present: existsSync(path), rows: 0, skipped: 0 }
+  const rows: Row[] = []
   if (!source.present) return { rows, source }
   for (const text of readFileSync(path, 'utf8').split('\n')) {
     if (!text.trim()) continue
@@ -40,14 +38,12 @@ export function readJsonl(path) {
  * scores 0 on both when its work began at or after its repo's first line, and null when it began
  * earlier or its repo has no line, since a repo without the hook writes none.
  *
- * @param {LintRow[]} rows the branch's lines
- * @param {{ began: number, logStart: number }} span `began` is when the branch's work began and
+ * @param rows the branch's lines
+ * @param span `began` is when the branch's work began and
  *   `logStart` the smallest `ts` among its repo's lines, gate lines included, or Infinity with none
- * @returns {{ lintPreCommit: number | null, blockedCommits: number | null }}
  */
-export function lintMetrics(rows, { began, logStart }) {
-  /** @type {Map<string, LintRow[]>} */
-  const runs = new Map()
+export function lintMetrics(rows: LintRow[], { began, logStart }: { began: number, logStart: number }): { lintPreCommit: number | null, blockedCommits: number | null } {
+  const runs = new Map<string, LintRow[]>()
   const ordered = rows.filter((r) => !r.gate).sort((a, b) => a.ts - b.ts || String(a.head).localeCompare(String(b.head)))
   for (const row of ordered) {
     const key = `${row.ts}\0${row.head}`

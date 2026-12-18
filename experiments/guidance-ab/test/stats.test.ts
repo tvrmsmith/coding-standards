@@ -63,12 +63,15 @@ describe('bootstrapCi', () => {
 
   test('keeps a median interval inside the data range and around the sample median', () => {
     const ci = bootstrapCi([1, 2, 3, 4, 5, 6, 7, 8, 9], median, { seed: 1 })
+    assert.ok(ci)
     assert.ok(ci.lo > 1 && ci.hi < 9, `interval ${JSON.stringify(ci)} touches the data range`)
     assert.ok(ci.lo <= 5 && 5 <= ci.hi, `interval ${JSON.stringify(ci)} excludes the median 5`)
   })
 
   test('keeps a mean interval ordered within the data range', () => {
-    const { lo, hi } = bootstrapCi([0, 0, 0, 10], mean, { seed: 1 })
+    const ci = bootstrapCi([0, 0, 0, 10], mean, { seed: 1 })
+    assert.ok(ci)
+    const { lo, hi } = ci
     assert.ok(0 <= lo && lo < hi && hi <= 10, `interval ${lo}..${hi} is not ordered within 0..10`)
   })
 
@@ -89,7 +92,9 @@ describe('bootstrapDiffCi', () => {
   })
 
   test('spans zero when both sides are the same sample', () => {
-    const { lo, hi } = bootstrapDiffCi([0, 1, 0, 1], [0, 1, 0, 1], shareNonzero, { seed: 2 })
+    const ci = bootstrapDiffCi([0, 1, 0, 1], [0, 1, 0, 1], shareNonzero, { seed: 2 })
+    assert.ok(ci)
+    const { lo, hi } = ci
     assert.ok(lo <= 0 && 0 <= hi, `interval ${lo}..${hi} excludes 0`)
   })
 })

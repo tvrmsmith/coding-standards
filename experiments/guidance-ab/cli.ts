@@ -5,6 +5,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import type { ParseArgsOptionsConfig } from 'node:util'
 import { analyze } from './analyze.ts'
 import { render } from './render.ts'
 
@@ -17,14 +18,9 @@ const OPTIONS = {
   'review-ab': { type: 'string' },
   projects: { type: 'string' },
   seed: { type: 'string' },
-}
+} satisfies ParseArgsOptionsConfig
 
-/**
- * @param {string} message
- * @param {number} code
- * @returns {never}
- */
-function exitWith(message, code) {
+function exitWith(message: string, code: number): never {
   console.error(message)
   process.exit(code)
 }
@@ -33,7 +29,7 @@ let parsed
 try {
   parsed = parseArgs({ options: OPTIONS, allowPositionals: true })
 } catch (error) {
-  exitWith(`${error.message}\n${USAGE}`, 2)
+  exitWith(`${(error as Error).message}\n${USAGE}`, 2)
 }
 const { values, positionals } = parsed
 const [mode] = positionals
@@ -53,5 +49,5 @@ try {
   const report = analyze({ mode, paths, seed })
   process.stdout.write(values.json ? `${JSON.stringify(report, null, 2)}\n` : render(report))
 } catch (error) {
-  exitWith(error.message, 1)
+  exitWith((error as Error).message, 1)
 }

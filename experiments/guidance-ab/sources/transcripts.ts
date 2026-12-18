@@ -1,24 +1,43 @@
 /**
  * Reads Claude Code transcripts into segments: the run of lines in one session file that share a
  * `cwd` and `gitBranch`, since a session can move between branches.
- *
- * @typedef {{ input: number, cacheWrite: number, cacheRead: number, output: number }} Usage
- * @typedef {{
- *   sessionId: string, cwd: string, gitBranch: string, prRepository: string | null,
- *   firstAt: number, loadTimes: number[], usage: Usage,
- * }} Segment `prRepository` is the `owner/name`, lowercased, of the session's pr-link line; `firstAt`
- *   and `loadTimes` are epoch seconds, `loadTimes` one per coding-standards load; `usage` sums each message once
- *
- * @typedef {{ present: boolean, rows: number, skipped: number }} Source what one input yielded. For a JSONL
- *   log `rows` counts the lines parsed and `skipped` the lines that did not parse. For the projects dir
- *   `rows` counts the transcript files read and `skipped` the relevant lines and subagent meta files
- *   that did not parse
- * @typedef {{
- *   segments: Map<string, Segment>, seen: Set<string>, prRepository: string | null, source: Source,
- * }} SessionRead `seen` holds the message ids already counted across the session's files
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+
+export type Usage = { input: number, cacheWrite: number, cacheRead: number, output: number }
+
+/**
+ * `prRepository` is the `owner/name`, lowercased, of the session's pr-link line; `firstAt`
+ *   and `loadTimes` are epoch seconds, `loadTimes` one per coding-standards load; `usage` sums each message once
+ */
+export type Segment = {
+  sessionId: string, cwd: string, gitBranch: string, prRepository: string | null,
+  firstAt: number, loadTimes: number[], usage: Usage,
+}
+
+/**
+ * what one input yielded. For a JSONL
+ *   log `rows` counts the lines parsed and `skipped` the lines that did not parse. For the projects dir
+ *   `rows` counts the transcript files read and `skipped` the relevant lines and subagent meta files
+ *   that did not parse
+ */
+export type Source = { present: boolean, rows: number, skipped: number }
+
+/** `seen` holds the message ids already counted across the session's files */
+type SessionRead = {
+  segments: Map<string, Segment>, seen: Set<string>, prRepository: string | null, source: Source,
+}
+
+type ContentPart = { type?: string, name?: string, input?: { skill?: string } }
+
+type TranscriptLine = {
+  type?: string, sessionId?: string, cwd?: string, gitBranch?: string, prRepository?: string, timestamp: string,
+  message?: {
+    id: string, content?: ContentPart[],
+    usage?: { input_tokens?: number, cache_creation_input_tokens?: number, cache_read_input_tokens?: number, output_tokens?: number },
+  },
+}
 
 /** Review subagents load the standards to judge the change, not to write it. */
 const REVIEW_PREFIX = 'rev-'
@@ -29,17 +48,14 @@ const GATE_DIRECTORY = '-no-mistakes-worktrees-'
 /** Lines of any other type are never parsed, which keeps a multi-megabyte transcript cheap to read. */
 const RELEVANT_LINE = /"assistant"|"pr-link"/
 
-const STANDARDS_SKILLS = new Set(['coding-standards:coding-standards', 'coding-standards'])
+const STANDARDS_SKILLS: Set<unknown> = new Set(['coding-standards:coding-standards', 'coding-standards'])
 
 /**
- * @param {string} projectsDir
- * @returns {{ segments: Segment[], source: Source }} no segments when the directory does not exist
+ * @returns no segments when the directory does not exist
  */
-export function readSegments(projectsDir) {
-  /** @type {Source} */
-  const source = { present: existsSync(projectsDir), rows: 0, skipped: 0 }
-  /** @type {Segment[]} */
-  const segments = []
+export function readSegments(projectsDir: string): { segments: Segment[], source: Source } {
+  const source: Source = { present: existsSync(projectsDir), rows: 0, skipped: 0 }
+  const segments: Segment[] = []
   if (!source.present) return { segments, source }
   for (const project of readdirSync(projectsDir, { withFileTypes: true })) {
     if (!project.isDirectory() || project.name.includes(GATE_DIRECTORY)) continue
@@ -56,20 +72,18 @@ export function readSegments(projectsDir) {
  * A subagent whose meta file does not parse is skipped, since its loads cannot be told apart from a
  * review subagent's.
  *
- * @param {string} dir the project directory
- * @param {string} sessionId
- * @param {Source} source tallies the files and lines read
+ * @param dir the project directory
+ * @param source tallies the files and lines read
  */
-function readSession(dir, sessionId, source) {
-  /** @type {SessionRead} */
-  const session = { segments: new Map(), seen: new Set(), prRepository: null, source }
+function readSession(dir: string, sessionId: string, source: Source) {
+  const session: SessionRead = { segments: new Map(), seen: new Set(), prRepository: null, source }
   readFile(join(dir, `${sessionId}.jsonl`), session, true)
   const subagentDir = join(dir, sessionId, 'subagents')
   if (existsSync(subagentDir)) {
     for (const file of readdirSync(subagentDir).sort()) {
       if (!file.endsWith('.jsonl')) continue
       const meta = join(subagentDir, file.replace(/\.jsonl$/, '.meta.json'))
-      const parsed = existsSync(meta) ? parseLine(readFileSync(meta, 'utf8')) : {}
+      const parsed: { name?: unknown } | null = existsSync(meta) ? parseLine(readFileSync(meta, 'utf8')) : {}
       if (parsed == null) {
         source.skipped += 1
         continue
@@ -83,15 +97,13 @@ function readSession(dir, sessionId, source) {
 }
 
 /**
- * @param {string} path
- * @param {SessionRead} session
- * @param {boolean} countsLoads whether a coding-standards load in this file counts as the author's
+ * @param countsLoads whether a coding-standards load in this file counts as the author's
  */
-function readFile(path, session, countsLoads) {
+function readFile(path: string, session: SessionRead, countsLoads: boolean) {
   session.source.rows += 1
   for (const text of readFileSync(path, 'utf8').split('\n')) {
     if (!RELEVANT_LINE.test(text)) continue
-    const line = parseLine(text)
+    const line = parseLine<TranscriptLine>(text)
     if (!line) {
       session.source.skipped += 1
       continue
@@ -118,10 +130,9 @@ function readFile(path, session, countsLoads) {
 }
 
 /**
- * @param {string} text
- * @returns {any} null when the text is not valid JSON
+ * @returns null when the text is not valid JSON
  */
-function parseLine(text) {
+function parseLine<Shape>(text: string): Shape | null {
   try {
     return JSON.parse(text)
   } catch {
@@ -129,11 +140,10 @@ function parseLine(text) {
   }
 }
 
-/** @param {any} line */
-function loadsStandards(line) {
+function loadsStandards(line: TranscriptLine) {
   if (line.type !== 'assistant' || !Array.isArray(line.message?.content)) return false
   return line.message.content.some(
-    (/** @type {any} */ part) =>
+    (part) =>
       part.type === 'tool_use' && part.name === 'Skill' && STANDARDS_SKILLS.has(part.input?.skill),
   )
 }
@@ -142,11 +152,9 @@ function loadsStandards(line) {
  * Adds the line's message usage unless an earlier line already carried that message, since streaming
  * repeats one message's usage on every content block.
  *
- * @param {Usage} total
- * @param {any} line
- * @param {Set<string>} seen message ids already counted
+ * @param seen message ids already counted
  */
-function addUsage(total, line, seen) {
+function addUsage(total: Usage, line: TranscriptLine, seen: Set<string>) {
   const message = line.message
   if (line.type !== 'assistant' || !message?.usage || seen.has(message.id)) return
   seen.add(message.id)

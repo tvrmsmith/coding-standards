@@ -12,25 +12,54 @@ import { extname, join, sep } from 'node:path'
 import { tokenCost } from './pricing.ts'
 import { changedFiles } from './sources/git.ts'
 import { lintMetrics, readJsonl } from './sources/logs.ts'
+import type { LintRow } from './sources/logs.ts'
 import { branchAspects, readReviewAb, sectionCounts } from './sources/review-ab.ts'
 import { readBranches, readRepos } from './sources/no-mistakes.ts'
+import type { Branch, Finding, Invocation, Repo, Round, Run } from './sources/no-mistakes.ts'
 import { readSegments } from './sources/transcripts.ts'
+import type { Segment, Source, Usage } from './sources/transcripts.ts'
 import { summarize, verdict } from './summary.ts'
+import type { Measured, Rule, Summary, Verdict } from './summary.ts'
+
+type ArmGroup = 'guidance' | 'review-only'
 
 /**
- * @typedef {'guidance' | 'review-only'} ArmGroup
- * @typedef {{ repo: string | null, branch: string, group: ArmGroup }} Unit a branch the arm log assigns to an arm;
+ * a branch the arm log assigns to an arm;
  *   `repo` is null when the logged repo has no `owner/name`, so no reviewed branch matches it
- * @typedef {{ ts: number, session_id: string, repo: string, branch: string, arm: ArmGroup | 'unassigned' }} ArmRow
- * @typedef {{
- *   repo: string, rows: import('./sources/no-mistakes.ts').Repo[], branch: string,
- *   runs: import('./sources/no-mistakes.ts').Run[],
- * }} RepoBranch a branch merged across the no-mistakes repo rows that share its `owner/name` key, its
+ */
+type Unit = { repo: string | null, branch: string, group: ArmGroup }
+
+type ArmRow = { ts: number, session_id: string, repo: string, branch: string, arm: ArmGroup | 'unassigned' }
+
+/**
+ * a branch merged across the no-mistakes repo rows that share its `owner/name` key, its
  *   runs oldest first; a sandbox row is never merged, so it stays a branch of its own
  */
+type RepoBranch = { repo: string, rows: Repo[], branch: string, runs: Run[] }
 
-/** @type {Record<string, number>} */
-const SEVERITY_RANK = { info: 0, warning: 1, error: 2 }
+export type Metrics = ReturnType<typeof metrics> & ReturnType<typeof lintMetrics>
+
+type Exclusion = { repo: string | null, branch: string, group: string | null, reason: string }
+
+type BranchReport = Measured & { repo: string, branch: string, noMistakesVersion: string | null }
+
+type HashMismatch = { repo: string | null, branch: string, logged: ArmGroup, computed: ArmGroup }
+
+type ArmCheck = { ratio: Record<string, number>, hashMismatches: HashMismatch[] }
+
+type Paths = { stateDir: string, noMistakesHome: string, reviewAb: string, projectsDir: string }
+
+type Options = { mode: 'history' | 'arm', paths: Paths, seed?: number, rule?: Rule | null }
+
+type ReportBase = Summary & { groups: string[], branches: BranchReport[], excluded: Exclusion[], sources: Record<string, Source> }
+
+export type ArmReport = ReportBase & { mode: 'arm', caveat: null, armCheck: ArmCheck, verdict: Verdict }
+
+export type HistoryReport = ReportBase & { mode: 'history', caveat: string, armCheck: null, verdict: null }
+
+export type Report = ArmReport | HistoryReport
+
+const SEVERITY_RANK: Record<string, number> = { info: 0, warning: 1, error: 2 }
 
 const CODE_EXTENSIONS = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'go', 'cs', 'py', 'rb', 'java', 'kt', 'rs', 'swift', 'sh', 'bash', 'bats'])
 
@@ -49,26 +78,21 @@ const HISTORY_CAVEAT =
 /**
  * The rule that turns an arm report into a verdict, fixed before the arms have data so the result
  * cannot choose it. Null until it is set, which leaves every verdict `not-set`.
- *
- * @type {import('./summary.ts').Rule | null}
  */
-export const DECISION_RULE = null
+export const DECISION_RULE: Rule | null = null
 
 /**
  * `seed` fixes the bootstrap intervals and defaults to 1; `rule` defaults to `DECISION_RULE`.
  *
- * @param {{
- *   mode: 'history' | 'arm',
- *   paths: { stateDir: string, noMistakesHome: string, reviewAb: string, projectsDir: string },
- *   seed?: number,
- *   rule?: import('./summary.ts').Rule | null,
- * }} options
- * @throws {Error} naming the path when state.sqlite is missing, or arms.jsonl is in arm mode
+ * @throws naming the path when state.sqlite is missing, or arms.jsonl is in arm mode
  */
-export function analyze({ mode, paths, seed = 1, rule = DECISION_RULE }) {
-  const armLog = readJsonl(join(paths.stateDir, 'arms.jsonl'))
+export function analyze(options: Options & { mode: 'arm' }): ArmReport
+export function analyze(options: Options & { mode: 'history' }): HistoryReport
+export function analyze(options: Options): Report
+export function analyze({ mode, paths, seed = 1, rule = DECISION_RULE }: Options): Report {
+  const armLog = readJsonl<ArmRow>(join(paths.stateDir, 'arms.jsonl'))
   if (mode === 'arm' && !armLog.source.present) throw new Error(`arm log not found: ${join(paths.stateDir, 'arms.jsonl')}`)
-  const lintLog = readJsonl(join(paths.stateDir, 'lint-runs.jsonl'))
+  const lintLog = readJsonl<LintRow>(join(paths.stateDir, 'lint-runs.jsonl'))
   const reviewAb = readReviewAb(paths.reviewAb)
   const units = mode === 'arm' ? armUnits(armLog.rows) : null
   // Infinity with no arm log, which keeps every history branch.
@@ -77,9 +101,9 @@ export function analyze({ mode, paths, seed = 1, rule = DECISION_RULE }) {
   const repos = readRepos(paths.noMistakesHome)
   const { segments: read, source } = readSegments(paths.projectsDir)
   const segments = read.map((segment) => ({ segment, repo: repoOf(segment, repos, units ? armLog.rows : []) }))
-  const branches = []
-  const excluded = units ? unassignedBranches(armLog.rows, units) : []
-  const decided = new Set()
+  const branches: BranchReport[] = []
+  const excluded: Exclusion[] = units ? unassignedBranches(armLog.rows, units) : []
+  const decided = new Set<string>()
   for (const branch of mergeRepoRows(readBranches(paths.noMistakesHome))) {
     const firstRun = branch.runs.find((run) => stepRound(run, 'review', 1)) ?? null
     const { repo } = branch
@@ -101,14 +125,14 @@ export function analyze({ mode, paths, seed = 1, rule = DECISION_RULE }) {
     branches.push({
       repo,
       branch: branch.branch,
-      group,
-      stratum: stratum(firstRun),
+      group: group!,
+      stratum: stratum(firstRun!),
       compliance: own.length ? loaded : null,
-      noMistakesVersion: firstRun.noMistakesVersion,
+      noMistakesVersion: firstRun!.noMistakesVersion,
       aspects: branchAspects(reviewAb, branch.runs, firstRun),
-      sections: sectionCounts(stepRound(firstRun, 'review', 1)?.findings ?? []),
+      sections: sectionCounts(stepRound(firstRun!, 'review', 1)?.findings ?? []),
       metrics: {
-        ...metrics(branch, firstRun, own),
+        ...metrics(branch, firstRun!, own),
         ...lintMetrics(
           repoLint.filter((row) => row.branch === branch.branch),
           // Infinity when the repo has no lint line, which leaves the metrics null without a lint run.
@@ -121,12 +145,12 @@ export function analyze({ mode, paths, seed = 1, rule = DECISION_RULE }) {
     if (!decided.has(key)) excluded.push({ repo: unit.repo, branch: unit.branch, group: unit.group, reason: 'no pipeline run' })
   }
   if (units) {
-    const ratio = { guidance: 0, 'review-only': 0 }
+    const ratio: Record<string, number> = { guidance: 0, 'review-only': 0 }
     for (const { group } of branches) ratio[group] += 1
     const armCheck = { ratio, hashMismatches: hashMismatches(armLog.rows) }
     const groups = ['guidance', 'review-only']
     const stats = summarize({ groups, branches, seed })
-    return { mode, groups, caveat: null, branches, excluded, armCheck, ...stats, verdict: verdict(rule, groups, stats.diff), sources: { projects: source, armLog: armLog.source, lintLog: lintLog.source, reviewAb: reviewAb.source } }
+    return { mode: 'arm', groups, caveat: null, branches, excluded, armCheck, ...stats, verdict: verdict(rule, groups, stats.diff), sources: { projects: source, armLog: armLog.source, lintLog: lintLog.source, reviewAb: reviewAb.source } }
   }
   const groups = ['loaded', 'not-loaded']
   return { mode: 'history', groups, caveat: HISTORY_CAVEAT, branches, excluded, armCheck: null, ...summarize({ groups, branches, seed }), verdict: null, sources: { projects: source, armLog: armLog.source, lintLog: lintLog.source, reviewAb: reviewAb.source } }
@@ -135,12 +159,10 @@ export function analyze({ mode, paths, seed = 1, rule = DECISION_RULE }) {
 /**
  * Merges the branches of no-mistakes repo rows that share an `owner/name` key, so one unit appears once.
  *
- * @param {import('./sources/no-mistakes.ts').Branch[]} rowBranches one per repo row and branch
- * @returns {RepoBranch[]}
+ * @param rowBranches one per repo row and branch
  */
-function mergeRepoRows(rowBranches) {
-  /** @type {Map<string, RepoBranch>} */
-  const merged = new Map()
+function mergeRepoRows(rowBranches: Branch[]): RepoBranch[] {
+  const merged = new Map<string, RepoBranch>()
   for (const { repo: row, branch, runs } of rowBranches) {
     const repo = repoKey(row.upstreamUrl)
     const key = isSandbox(row) ? `sandbox\0${row.id}\0${branch}` : unitKey(repo, branch)
@@ -156,23 +178,20 @@ function mergeRepoRows(rowBranches) {
   return [...merged.values()]
 }
 
-/** @param {import('./sources/no-mistakes.ts').Repo} row */
-function isSandbox(row) {
+function isSandbox(row: Repo) {
   return row.workingPath.split(sep).some((segment) => SANDBOX_SEGMENT.test(segment))
 }
 
 /**
  * The branches the arm log assigns to an arm, each grouped by the arm of its earliest such row.
  *
- * @param {ArmRow[]} rows
- * @returns {Map<string, Unit>} keyed by `unitKey`
+ * @returns keyed by `unitKey`
  */
-function armUnits(rows) {
+function armUnits(rows: ArmRow[]): Map<string, Unit> {
   const assigned = rows
-    .filter((row) => row.arm === 'guidance' || row.arm === 'review-only')
+    .filter((row): row is ArmRow & { arm: ArmGroup } => row.arm === 'guidance' || row.arm === 'review-only')
     .sort((a, b) => a.ts - b.ts)
-  /** @type {Map<string, Unit>} */
-  const units = new Map()
+  const units = new Map<string, Unit>()
   for (const row of assigned) {
     const repo = parseRepoKey(row.repo)
     const key = unitKey(repo, row.branch)
@@ -183,13 +202,10 @@ function armUnits(rows) {
 
 /**
  * The branches the arm log lists but never assigns, as exclusions.
- *
- * @param {ArmRow[]} rows
- * @param {Map<string, Unit>} units
  */
-function unassignedBranches(rows, units) {
+function unassignedBranches(rows: ArmRow[], units: Map<string, Unit>) {
   const seen = new Set(units.keys())
-  const excluded = []
+  const excluded: Exclusion[] = []
   for (const row of rows) {
     const repo = parseRepoKey(row.repo)
     const key = unitKey(repo, row.branch)
@@ -203,11 +219,9 @@ function unassignedBranches(rows, units) {
 /**
  * Each distinct (repo, branch, logged arm) whose logged arm is not the one the hook's hash assigns:
  * the first hex digit of `sha1("<repo>#<branch>")`, `0-7` guidance and `8-f` review-only.
- *
- * @param {ArmRow[]} rows
  */
-function hashMismatches(rows) {
-  const mismatches = new Map()
+function hashMismatches(rows: ArmRow[]) {
+  const mismatches = new Map<string, HashMismatch>()
   for (const row of rows) {
     if (row.arm === 'unassigned') continue
     const digit = createHash('sha1').update(`${row.repo}#${row.branch}`).digest('hex')[0]
@@ -220,24 +234,27 @@ function hashMismatches(rows) {
 }
 
 /**
- * @param {string | null} repo normalized `owner/name`
- * @param {string} branch
+ * @param repo normalized `owner/name`
  */
-function unitKey(repo, branch) {
+function unitKey(repo: string | null, branch: string) {
   return `${repo}\0${branch}`
 }
 
 /**
  * Why the branch is not a unit, checked in precedence order, or null when it is one.
  *
- * @param {string} noMistakesHome
- * @param {RepoBranch} branch
- * @param {import('./sources/no-mistakes.ts').Run | null} firstRun null when no run has a review round 1
- * @param {string | null} group null when no transcript sits on the branch, or in history mode no first run
- * @param {{ arm: boolean, hookStart: number, began: number }} cut `arm` is true in arm mode, `hookStart` is
+ * @param firstRun null when no run has a review round 1
+ * @param group null when no transcript sits on the branch, or in history mode no first run
+ * @param cut `arm` is true in arm mode, `hookStart` is
  *   when the arm hook began logging, and `began` the earlier of the first run and the earliest transcript segment
  */
-function exclusion(noMistakesHome, branch, firstRun, group, { arm, hookStart, began }) {
+function exclusion(
+  noMistakesHome: string,
+  branch: RepoBranch,
+  firstRun: Run | null,
+  group: string | null,
+  { arm, hookStart, began }: { arm: boolean, hookStart: number, began: number },
+) {
   if (branch.rows.some(isSandbox)) return 'sandbox repo'
   if (branch.runs.some((run) => run.status === 'running' || run.status === 'pending')) return 'in flight'
   if (!firstRun) return 'no pipeline run'
@@ -253,12 +270,8 @@ function exclusion(noMistakesHome, branch, firstRun, group, { arm, hookStart, be
 /**
  * What the head changed against the default branch, from the first repo row whose bare repo or working
  * checkout holds both, or null when none does.
- *
- * @param {string} noMistakesHome
- * @param {import('./sources/no-mistakes.ts').Repo[]} rows
- * @param {string} head
  */
-function branchChanges(noMistakesHome, rows, head) {
+function branchChanges(noMistakesHome: string, rows: Repo[], head: string) {
   for (const { id, defaultBranch, workingPath } of rows) {
     const bare = join(noMistakesHome, 'repos', `${id}.git`)
     const changed = changedFiles([bare, workingPath], head, `refs/remotes/origin/${defaultBranch}`)
@@ -270,20 +283,18 @@ function branchChanges(noMistakesHome, rows, head) {
 /**
  * A file with a code extension, or an extensionless file under a script directory.
  *
- * @param {string} path as git prints it, `/`-separated
+ * @param path as git prints it, `/`-separated
  */
-function isCode(path) {
+function isCode(path: string) {
   const extension = extname(path).slice(1)
   if (extension) return CODE_EXTENSIONS.has(extension)
   return path.split('/').slice(0, -1).includes(SCRIPT_DIRECTORY)
 }
 
 /**
- * @param {RepoBranch} branch
- * @param {import('./sources/no-mistakes.ts').Run} firstRun
- * @param {import('./sources/transcripts.ts').Segment[]} segments those on the branch
+ * @param segments those on the branch
  */
-function metrics(branch, firstRun, segments) {
+function metrics(branch: RepoBranch, firstRun: Run, segments: Segment[]) {
   const review = countBySeverity(stepRound(firstRun, 'review', 1)?.findings ?? [])
   const unique = countBySeverity(uniqueFindings(firstRun.steps.get('review') ?? []))
   const impl = segments.length ? implTokens(segments) : null
@@ -311,12 +322,10 @@ function metrics(branch, firstRun, segments) {
  * known repo. A session's pr-link covers all its segments, so it ranks below what the segment's own cwd
  * says. Several no-mistakes repo rows can share one key, so the rules compare keys, not rows.
  *
- * @param {import('./sources/transcripts.ts').Segment} segment
- * @param {import('./sources/no-mistakes.ts').Repo[]} repos
- * @param {ArmRow[]} armRows empty outside arm mode
- * @returns {string | null} normalized `owner/name`
+ * @param armRows empty outside arm mode
+ * @returns normalized `owner/name`
  */
-function repoOf(segment, repos, armRows) {
+function repoOf(segment: Segment, repos: Repo[], armRows: ArmRow[]): string | null {
   const logged = armRows.find((row) => row.session_id === segment.sessionId && row.branch === segment.gitBranch)
   if (logged) return parseRepoKey(logged.repo)
   const checkout = repos.find((repo) => segment.cwd === repo.workingPath || segment.cwd.startsWith(`${repo.workingPath}/`))
@@ -328,21 +337,14 @@ function repoOf(segment, repos, armRows) {
   return segment.prRepository && keys.has(segment.prRepository) ? segment.prRepository : null
 }
 
-/**
- * @param {import('./sources/no-mistakes.ts').Run} run
- * @param {string} step
- * @param {number} round
- */
-function stepRound(run, step, round) {
+function stepRound(run: Run, step: string, round: number) {
   return run.steps.get(step)?.find((r) => r.round === round)
 }
 
 /**
  * The size class of the change the first review round saw, or null when no review call recorded it.
- *
- * @param {import('./sources/no-mistakes.ts').Run} firstRun
  */
-function stratum(firstRun) {
+function stratum(firstRun: Run) {
   const lines = firstRun.invocations.find(
     (i) => i.step === 'review' && i.round === 1 && i.purpose === 'review',
   )?.workloadLines
@@ -353,13 +355,11 @@ function stratum(firstRun) {
 
 /**
  * Token totals and their cost in input-token equivalents, or null when no invocation recorded any.
- *
- * @param {import('./sources/no-mistakes.ts').Invocation[]} invocations
  */
-function pipelineTokens(invocations) {
+function pipelineTokens(invocations: Invocation[]) {
   const recorded = invocations.filter((i) => [i.input, i.cacheWrite, i.cacheRead, i.output].some((n) => n != null))
   if (!recorded.length) return null
-  const sum = (/** @type {(i: import('./sources/no-mistakes.ts').Invocation) => number | null} */ pick) =>
+  const sum = (pick: (i: Invocation) => number | null) =>
     recorded.reduce((total, i) => total + (pick(i) ?? 0), 0)
   const input = sum((i) => i.input)
   const cacheWrite = sum((i) => i.cacheWrite)
@@ -371,11 +371,8 @@ function pipelineTokens(invocations) {
 /**
  * Seconds from the first transcript line to the last step completion, less the time runs sat parked
  * waiting on a human, or null when no step recorded a completion or no transcript exists.
- *
- * @param {import('./sources/no-mistakes.ts').Run[]} runs
- * @param {import('./sources/transcripts.ts').Segment[]} segments
  */
-function wallSeconds(runs, segments) {
+function wallSeconds(runs: Run[], segments: Segment[]) {
   const completions = runs.map((run) => run.completedAt).filter((at) => at != null)
   if (!completions.length || !segments.length) return null
   const parked = runs.reduce((total, run) => total + (run.parkedMs ?? 0) / 1000, 0)
@@ -384,34 +381,28 @@ function wallSeconds(runs, segments) {
 
 /**
  * Token totals and their cost over the segments, priced like the pipeline tokens.
- *
- * @param {import('./sources/transcripts.ts').Segment[]} segments
  */
-function implTokens(segments) {
-  const sum = (/** @type {keyof import('./sources/transcripts.ts').Usage} */ key) =>
+function implTokens(segments: Segment[]) {
+  const sum = (key: keyof Usage) =>
     segments.reduce((total, segment) => total + segment.usage[key], 0)
   return tokenTotals(sum('input'), sum('cacheWrite'), sum('cacheRead'), sum('output'))
 }
 
 /** Prices the counts in input-token equivalents. */
-function tokenTotals(/** @type {number} */ input, /** @type {number} */ cacheWrite, /** @type {number} */ cacheRead, /** @type {number} */ output) {
+function tokenTotals(input: number, cacheWrite: number, cacheRead: number, output: number) {
   return { input, cacheWrite, cacheRead, output, cost: tokenCost(input, cacheWrite, cacheRead, output) }
 }
 
-/** @param {import('./sources/no-mistakes.ts').Finding[]} findings */
-function countBySeverity(findings) {
-  const count = (/** @type {string} */ severity) => findings.filter((f) => f.severity === severity).length
+function countBySeverity(findings: Finding[]) {
+  const count = (severity: string) => findings.filter((f) => f.severity === severity).length
   return { error: count('error'), warning: count('warning'), info: count('info') }
 }
 
 /**
  * Every distinct finding across the rounds, each kept at the highest severity any round gave it.
- *
- * @param {import('./sources/no-mistakes.ts').Round[]} rounds
  */
-function uniqueFindings(rounds) {
-  /** @type {Map<string, import('./sources/no-mistakes.ts').Finding>} */
-  const unique = new Map()
+function uniqueFindings(rounds: Round[]) {
+  const unique = new Map<string, Finding>()
   for (const finding of rounds.flatMap((round) => round.findings)) {
     const identity = GENERIC_ID.test(finding.id) ? `${finding.file}\0${finding.description}` : finding.id
     const seen = unique.get(identity)
@@ -422,10 +413,8 @@ function uniqueFindings(rounds) {
 
 /**
  * `owner/name` from a no-mistakes upstream URL, which must have one.
- *
- * @param {string} url
  */
-function repoKey(url) {
+function repoKey(url: string) {
   const key = parseRepoKey(url)
   if (key == null) throw new Error(`cannot parse owner/name from upstream URL: ${url}`)
   return key
@@ -434,10 +423,8 @@ function repoKey(url) {
 /**
  * `owner/name`, lowercased, from an scp-style, https, or ssh URL, the ssh user optional; null for any
  * other value, such as the empty or local-path origin a log row can carry.
- *
- * @param {unknown} url
  */
-function parseRepoKey(url) {
+function parseRepoKey(url: unknown) {
   const match = /^(?:git@[^:/]+:|https:\/\/[^/]+\/|ssh:\/\/(?:[^@/]+@)?[^/]+\/)([^/]+)\/([^/]+?)(?:\.git)?$/.exec(String(url))
   return match ? `${match[1]}/${match[2]}`.toLowerCase() : null
 }

@@ -8,24 +8,23 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { ARM_WORLD_UPSTREAM, armSummaryWorld, buildWorld } from './fixture.ts'
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'cli.ts')
 
 /**
- * @param {string[]} args
- * @param {Record<string, string>} [env] replaces the parent's environment, so no default path leaks in
+ * @param env replaces the parent's environment, so no default path leaks in
  */
-function cli(args, env = {}) {
+function cli(args: string[], env: Record<string, string> = {}) {
   return spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } })
 }
 
 /**
- * @param {import('node:test').TestContext} t
- * @returns {string} an empty directory to serve as HOME, so no default path finds real data
+ * @returns an empty directory to serve as HOME, so no default path finds real data
  */
-function emptyHome(t) {
+function emptyHome(t: TestContext): string {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'guidance-ab-home-')))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   return home
