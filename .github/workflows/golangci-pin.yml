@@ -28,7 +28,7 @@ jobs:
     name: compare the pin against the latest release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: File an issue when the pin is behind
         env:
