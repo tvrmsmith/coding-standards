@@ -111,8 +111,14 @@ go_lint() {
     # spend the same total CPU, spread over longer and at lower priority: a cold package took 4.8 s
     # wall instead of 3.2 s. The findings are identical; the scheduler decides when the analysis
     # runs, never what it reads. A caller with cores to spare sets GOMAXPROCS higher.
+    #
+    # --allow-serial-runners because golangci holds one lock per machine, in the temp directory,
+    # and a second run that cannot take it within five seconds exits 3. Two worktrees committing at
+    # once is ordinary, and a run that broke fails the gate, so the second run waits for the first
+    # instead. Not --allow-parallel-runners: concurrent runs share golangci's cache, which the lock
+    # is there to protect.
     if ! (cd "$module" && GOGC=${GOGC:-200} GOMAXPROCS=${GOMAXPROCS:-2} nice -n 10 "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
-      --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
+      --allow-serial-runners --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
       --output.json.path "$report" "${packages[@]}") </dev/null; then
       status=1
       # stderr, not stdout: stdout carries one porcelain finding line and nothing else, and a

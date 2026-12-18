@@ -18,6 +18,12 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # @eslint/js stays on 9: the harness hands js.configs.recommended to FlatCompat for repos
+      # still on ESLint 8, and @eslint/js 10's recommended set names rules ESLint 8 does not
+      # have (no-unassigned-vars first), so the legacy layer fails to load.
+      - dependency-name: "@eslint/js"
+        update-types: [version-update:semver-major]
     groups:
       npm:
         patterns: ["*"]
@@ -44,6 +50,11 @@ updates:
       - dependency-name: Microsoft.CodeAnalysis.CSharp
       - dependency-name: Microsoft.CodeAnalysis.CSharp.Workspaces
       - dependency-name: Microsoft.CodeAnalysis.Analyzers
+      # An EF Core major goes by hand: Dependabot moves only tests/Consumer's pin, not
+      # EntityFrameworkCoreVersion in dotnet/Directory.Build.props, and the two must match for the
+      # TVRM0010 tests. A major moves both and is checked against those tests.
+      - dependency-name: Microsoft.EntityFrameworkCore*
+        update-types: [version-update:semver-major]
     groups:
       # Each of these two needs a config regenerated or reread alongside the bump (see
       # dotnet/Directory.Build.props), so each gets its own pull request rather than holding up

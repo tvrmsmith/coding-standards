@@ -36,8 +36,8 @@ jobs:
     name: gate (go)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         id: setup
         with:
           # The version lives in go.mod so the runner and a developer's machine
@@ -48,7 +48,7 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           # Two installs, each for its own reason. global-json-file brings the
           # SDK that packs the tool project: the test runs the pack and the
@@ -145,8 +145,8 @@ jobs:
     name: lint plugin (go)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         id: setup
         with:
           go-version-file: go/plugin/go.mod
@@ -217,8 +217,8 @@ jobs:
     name: extractor and analyzers (dotnet)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         id: setup
         with:
           # The SDK version lives in dotnet/global.json so the runner and a
@@ -246,15 +246,15 @@ jobs:
     name: harness and eslint packages (node)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           # No `version` here on purpose. The action reads the `packageManager`
           # field out of the manifest below, which is the same pin a developer's
           # corepack reads, so CI cannot drift onto a pnpm the lockfiles were
           # never written by.
           package_json_file: harness/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -297,8 +297,8 @@ jobs:
     name: every suite is wired in
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         id: setup
         with:
           node-version: ${{ env.NODE_VERSION }}
