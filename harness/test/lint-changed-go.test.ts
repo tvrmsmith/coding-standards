@@ -11,7 +11,7 @@
  * That needs go on PATH, so the cases skip without it.
  */
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,9 +73,11 @@ show_stats=
 per_linter=
 same_issues=
 serial=
+verbose=
 while [ $# -gt 0 ]; do
   case "$1" in
     --allow-serial-runners) serial=1; shift ;;
+    -v) verbose=1; shift ;;
     --output.json.path) out=$2; shift 2 ;;
     --path-mode) path_mode=$2; shift 2 ;;
     --show-stats=*) show_stats=\${1#--show-stats=}; shift ;;
@@ -119,6 +121,12 @@ require --path-mode "$path_mode" abs
 require --show-stats "$show_stats" false
 require --max-issues-per-linter "$per_linter" 0
 require --max-same-issues "$same_issues" 0
+
+if [ -n "$verbose" ]; then
+  echo 'level=info msg="[loader] Go packages loading at mode 8767 (deps|files) took 12.5ms"' >&2
+  echo 'level=info msg="[linters_context/goanalysis] analyzers took 30ms with top 10 stages: buildir: 20ms, gosec: 7ms"' >&2
+  echo 'level=warning msg="stub warning"' >&2
+fi
 
 cat >"$out" <<JSON
 {"Issues":[{"FromLinter":"stub","Text":"stub finding","Pos":{"Filename":"$PWD/main.go","Line":\${STUB_LINE:-3},"Column":\${STUB_COLUMN:-2}}}]}
@@ -558,6 +566,89 @@ test('a branch that skipped as unregistered writes no run log', { skip }, () => 
     const { status, stdout, stderr } = lint(f.repo, f)
     assert.equal(status, 0, `expected the skip to pass\nstdout:\n${stdout}\nstderr:\n${stderr}`)
     assert.equal(existsSync(runLogPath(f.root)), false)
+  } finally {
+    f.cleanup()
+  }
+})
+
+const timingsDir = (root: string) => join(root, 'state/coding-standards/timings')
+
+test('--timings prints wall time and the slowest analyzers after the results', { skip }, () => {
+  const f = fixture()
+  try {
+    writeFileSync(f.registry, `${f.repo}\n`)
+    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
+
+    const { status, stdout, stderr } = lint(f.repo, f, {}, ['--timings', '--since', 'HEAD'])
+    assert.equal(status, 2, `expected the finding to still block\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    assert.equal(stdout, `${join(f.repo, 'main.go').slice(f.repo.length + 1)}:3:2: stub: stub finding\n`)
+    assert.match(stderr, /lint timings, wall time:\n {2}go +\S+\n {2}filter +\S+\n {2}total +\S+/)
+    assert.match(stderr, /go: slowest 3 of 3 analyzers/)
+    assert.match(stderr, /20ms {2}buildir\n +12ms {2}\(load packages\)\n +7ms {2}gosec/)
+    assert.match(stderr, /level=warning msg="stub warning"/, 'golangci output other than its timings still reaches stderr')
+    assert.doesNotMatch(stderr, /level=info/, 'the -v info lines are timing data, not output')
+
+    const traces = readdirSync(timingsDir(f.root))
+    assert.equal(traces.length, 1)
+    const trace = JSON.parse(readFileSync(join(timingsDir(f.root), traces[0]), 'utf8'))
+    assert.equal(trace.displayTimeUnit, 'ms')
+    const slices = trace.traceEvents.filter((e: { ph: string }) => e.ph === 'X').map((e: { name: string }) => e.name)
+    assert.deepEqual(slices.sort(), ['(load packages)', 'buildir', 'filter', 'go', 'go .', 'gosec'])
+
+    const history = readFileSync(join(f.root, 'state/coding-standards/timings.jsonl'), 'utf8').trim().split('\n')
+    assert.equal(history.length, 1)
+    const line = JSON.parse(history[0])
+    assert.equal(line.mode, 'since')
+    assert.equal(line.status, 2)
+    assert.equal(line.trace, join(timingsDir(f.root), traces[0]))
+    assert.deepEqual(line.top.go.map((t: { name: string }) => t.name), ['buildir', '(load packages)', 'gosec'])
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('each --timings run keeps its own trace and adds a history line', { skip }, () => {
+  const f = fixture()
+  try {
+    writeFileSync(f.registry, `${f.repo}\n`)
+    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
+
+    lint(f.repo, f, { STUB_LINE: '1' }, ['--timings', '--since', 'HEAD'])
+    lint(f.repo, f, { STUB_LINE: '1' }, ['--timings', '--since', 'HEAD'])
+    assert.equal(readdirSync(timingsDir(f.root)).length, 2)
+    const history = readFileSync(join(f.root, 'state/coding-standards/timings.jsonl'), 'utf8').trim().split('\n')
+    assert.equal(history.length, 2)
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('TVRMSMITH_LINT_TIMINGS turns timings on for a run nobody passes flags to', { skip }, () => {
+  const f = fixture()
+  try {
+    writeFileSync(f.registry, `${f.repo}\n`)
+    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
+
+    const { stderr } = lint(f.repo, f, { STUB_LINE: '1', TVRMSMITH_LINT_TIMINGS: '1' })
+    assert.match(stderr, /lint timings, wall time:/)
+    assert.equal(readdirSync(timingsDir(f.root)).length, 1)
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('without --timings golangci runs without -v and nothing is timed', { skip }, () => {
+  const f = fixture()
+  try {
+    writeFileSync(f.registry, `${f.repo}\n`)
+    writeFileSync(join(f.repo, 'main.go'), 'package main\n\nfunc main() { _ = 1 }\n')
+
+    for (const value of [undefined, '0', '']) {
+      const { status, stderr } = lint(f.repo, f, { STUB_LINE: '1', TVRMSMITH_LINT_TIMINGS: value })
+      assert.equal(status, 0, stderr)
+      assert.doesNotMatch(stderr, /lint timings|stub warning/)
+      assert.equal(existsSync(timingsDir(f.root)), false)
+    }
   } finally {
     f.cleanup()
   }

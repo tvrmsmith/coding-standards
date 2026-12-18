@@ -1,5 +1,5 @@
 // Command lint-changed is the blocking half of a pre-commit lint gate. See
-// argv.go for the ten forms it takes and the exit codes each returns.
+// argv.go for the eleven forms it takes and the exit codes each returns.
 package main
 
 import (
@@ -39,6 +39,8 @@ func run(cmd Command, stdout, stderr io.Writer) int {
 		return runLogRun(cmd.LogRun, stdout, stderr)
 	case KindScopeProps:
 		return runScopeProps(cmd.ScopeProps, stdout, stderr)
+	case KindTimings:
+		return runTimings(cmd.Timings, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintln(stderr, "lint-changed: internal error: unknown command kind")
 		return 1

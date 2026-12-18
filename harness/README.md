@@ -154,6 +154,92 @@ the same value, so a broken gate logs `false`. The filter hands its survivors ov
 the field set. The log is a record and never part of the verdict: a failed write prints to stderr
 and leaves the exit status alone.
 
+### `--timings`: where a run's time goes
+
+`--timings` reports where a run spent its time, on stderr after the results:
+
+```sh
+lint-changed.sh --timings --since main
+TVRMSMITH_LINT_TIMINGS=1 git commit        # the same, through the pre-commit hook
+```
+
+It is off by default, because timing makes each linter do extra reporting. The environment
+variable is for a run nobody passes flags to, the pre-commit hook above all: any value but empty
+or `0` turns it on. Like `--only`, the flag must come before `--files`. Timings never change the
+exit status or stdout, which still carries only the finding lines.
+
+What it prints, from a real `--only go` run over this repository:
+
+```text
+lint timings, wall time:
+  go           1.05s
+  filter       179ms
+  total        1.23s
+
+go: slowest 10 of 11 analyzers (golangci-lint -v, summed over its parallel workers; it prints only its 10 slowest per module; (load packages) is package loading)
+      407ms  (load packages)
+      147ms  gosec
+       92ms  gocritic
+       48ms  buildssa
+       ...
+
+trace:   ~/.local/state/coding-standards/timings/20261218T232316Z-709a7cf5.json (open it in https://ui.perfetto.dev)
+history: ~/.local/state/coding-standards/timings.jsonl
+```
+
+The first table is wall time per language branch and for the one filter run. Under it, each
+language lists its 10 slowest rules or analyzers, slowest first, from the linter's own reporting:
+
+1. TypeScript: ESLint's `--stats`, which adds each rule's time per file to the JSON report the
+   filter already reads. Summed over every file, plus `(parse)` for parsing. `--stats` arrived in
+   ESLint 9, so a package on ESLint 8 gets its wall time and a note instead. `TIMING=1` is not used:
+   it prints its table on stdout, inside the report.
+2. Go: golangci-lint's `-v` log, whose analyzer stages are times summed over its parallel
+   workers. golangci-lint prints only its 10 slowest stages per module, and a stage is an analyzer
+   rather than a linter: `govet` runs as several, and `buildir` and `buildssa` are the shared
+   program builds other analyzers wait on. `(load packages)` is the package loading before any
+   analyzer runs. A run served from golangci's cache has no stages. The rest of the log, warnings
+   included, still goes to stderr.
+3. C#: Roslyn's `ReportAnalyzer`, on the diagnostics pass only. MSBuild writes those times only at
+   detailed verbosity, so the pass gets a detailed file logger while the console stays minimal.
+   Each analyzer is summed over every project and target framework. Analyzers run in parallel, so
+   the sum can pass the wall time, and one under a millisecond reads `<1ms`.
+
+#### The trace and the history
+
+Each run writes its own trace and never overwrites an earlier one:
+`${XDG_STATE_HOME:-~/.local/state}/coding-standards/timings/<UTC time>-<random>.json`, outside any
+working tree. The trace is the Chrome trace event format's JSON object form, so
+[Perfetto](https://ui.perfetto.dev) and `chrome://tracing` both open it. Its first track is the run
+as it happened: each language branch, with its packages or modules nested inside. Each language with
+a breakdown has a track of its own holding every rule or analyzer, not just the top 10, laid end to
+end from the branch's start, slowest first. Those are summed times, not a timeline, and the track's
+name says so. `otherData` carries the repo, branch, head, mode and exit status.
+
+Each run also appends one line to `timings.jsonl` beside the traces: `ts`, `repo`, `branch`, `head`,
+`mode`, `status`, `trace` (the run's trace file), `total_ms`, `steps_ms` (wall time per language
+and the filter) and `top` (each language's 3 slowest). `lint/cmd/lint-changed/timings.go` owns the
+field set.
+
+To compare runs:
+
+1. Every run at a glance, oldest first:
+
+   ```sh
+   jq -r '[(.ts | todate), .branch, .mode, .total_ms, (.steps_ms | tostring)] | @tsv' \
+     ~/.local/state/coding-standards/timings.jsonl
+   ```
+
+2. One language over time, here Go's wall time with its slowest analyzer:
+
+   ```sh
+   jq -r 'select(.steps_ms.go) | [(.ts | todate), .steps_ms.go, .top.go[0].name] | @tsv' \
+     ~/.local/state/coding-standards/timings.jsonl
+   ```
+
+3. Two runs side by side: open both traces in Perfetto, each in its own tab, from the `trace`
+   field of their lines. Perfetto opens one trace per tab.
+
 ### Linting a checkout that cannot say which repository it is
 
 `TVRMSMITH_REGISTRY_KEY` names the checkout directly. The Go and .NET branches decide whether a

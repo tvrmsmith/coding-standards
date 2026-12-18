@@ -26,10 +26,22 @@ go_owns() {
   esac
 }
 
+# With --timings: golangci's stderr went to $1 so its -v stage times can be read. The info lines
+# are those times; every other line is what a reader would have seen on stderr, so it goes back.
+#
+# Called as: _go_timing_done <log> <module> <start>
+_go_timing_done() {
+  [ "$timings" -eq 1 ] || return 0
+  grep -v '^level=info' "$1" >&2
+  timing_step go "go $2" "$3"
+  timing_source golangci go "$2" "$1"
+}
+
 go_lint() {
   local file module package status=0 present=() packages=()
   local report reports=() groups=$scratch/go-owners
   local report_dir=$scratch/go-reports module_count=0 adopted
+  local gcl_verbose=() gcl_log gcl_err started
 
   # Which repos are adopted is state the Go side has nowhere else to keep: nothing is installed in
   # the target and the binary is machine-wide, so without this file bootstrapping one repo would
@@ -76,6 +88,15 @@ go_lint() {
     module_count=$((module_count + 1))
     report=$report_dir/$module_count.json
 
+    # With --timings, golangci runs with -v, whose log carries its analyzer stage times, and its
+    # stderr goes to a file for lint-changed timings to read; _go_timing_done hands everything but
+    # those info lines back to stderr. Off, fd 2 is duplicated onto itself, which changes nothing.
+    gcl_verbose=() gcl_log=/dev/null gcl_err=2
+    if [ "$timings" -eq 1 ]; then
+      gcl_verbose=(-v) gcl_log=$report_dir/$module_count.log gcl_err=9
+    fi
+    started=$(timing_now)
+
     # Every one of these flags is load-bearing, so each gets its reason.
     #
     # --path-mode abs so the reported paths resolve inside the repo whatever directory golangci
@@ -119,13 +140,15 @@ go_lint() {
     # is there to protect.
     if ! (cd "$module" && GOGC=${GOGC:-200} GOMAXPROCS=${GOMAXPROCS:-2} nice -n 10 "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
       --allow-serial-runners --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
-      --output.json.path "$report" "${packages[@]}") </dev/null; then
+      ${gcl_verbose[@]+"${gcl_verbose[@]}"} --output.json.path "$report" "${packages[@]}") </dev/null 9>"$gcl_log" 2>&"$gcl_err"; then
       status=1
+      _go_timing_done "$gcl_log" "$module" "$started"
       # stderr, not stdout: stdout carries one porcelain finding line and nothing else, and a
       # banner on it is a line no-mistakes' one regex can read.
       echo "=== $module — the lint run failed ===" >&2
       continue
     fi
+    _go_timing_done "$gcl_log" "$module" "$started"
 
     reports+=("$report")
   done <"$groups"

@@ -45,6 +45,7 @@ dotnet_owns() {
 dotnet_lint() {
   local file proj member out build_status status=0 projects=()
   local files=() prefix sarifs=() found declared frameworks framework unguarded pass_targets pass_args groups=$scratch/dotnet-owners
+  local timing_args=() timing_log pass_status
   local sarif_dir=$scratch/dotnet-sarif adopted
 
   # Whether this repo is adopted is a question the props file already answers: it carries one
@@ -182,10 +183,21 @@ dotnet_lint() {
       -p:TvrmsmithAnalyzersEnabled=true -p:TvrmsmithAnalyzersScopeToChanged=false
       -p:RunAnalyzers=true -p:RunAnalyzersDuringBuild=true
       -p:TvrmsmithSarifPrefix="$prefix" -v:m --nologo)
+
+    # With --timings, ReportAnalyzer has csc time each analyzer, and MSBuild writes those times
+    # only at detailed verbosity, so a file logger gets detailed while the console stays minimal.
+    # Kept out of pass_args, which the frameworks read below reuses.
+    timing_args=()
+    if [ "$timings" -eq 1 ]; then
+      timing_log=$timings_dir/msbuild-${prefix##*/}.log
+      timing_args=(-p:ReportAnalyzer=true "-flp:LogFile=$timing_log;Verbosity=detailed")
+    fi
     out=$(CustomAfterMicrosoftCommonProps="$analyzer_props" \
       CustomAfterMicrosoftCommonTargets="$pass_targets" \
-      dotnet build "$proj" --no-incremental "${pass_args[@]}" 2>&1 </dev/null)
-    if [ $? -ne 0 ]; then
+      dotnet build "$proj" --no-incremental "${pass_args[@]}" ${timing_args[@]+"${timing_args[@]}"} 2>&1 </dev/null)
+    pass_status=$?
+    [ ${#timing_args[@]} -eq 0 ] || timing_source msbuild dotnet "$proj" "$timing_log"
+    if [ $pass_status -ne 0 ]; then
       status=1
       echo "=== $proj — the diagnostics pass failed after a clean build ===" >&2
       grep -E ': error [A-Z]+[0-9]+' <<<"$out" | sort -u >&2
