@@ -49,8 +49,9 @@ plugins/coding-standards/            # the plugin
   .claude-plugin/plugin.json
   skills/
     coding-standards/                # domain & DTO design, code smells, type design,
-                                     # errors, comments, React effects
+                                     # errors, comments, React effects, C# collections
       SKILL.md
+      csharp.md
       react.md
     test-best-practices/             # assertion style, test structure, isolation
       SKILL.md
