@@ -477,3 +477,4 @@ dotnet_diagnostic.S8970.severity = none
 dotnet_diagnostic.S9414.severity = none
 dotnet_diagnostic.S9415.severity = none
 dotnet_diagnostic.S9422.severity = none
+dotnet_diagnostic.S9426.severity = none
