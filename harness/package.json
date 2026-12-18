@@ -6,6 +6,9 @@
   "description": "Machine-local adoption harness: the ESLint layering wrapper, the changed-files linter and the pre-commit hook that installs them into a repo without committing anything to it.",
   "license": "MIT",
   "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "test": "tsc -p . && node --test test/*.test.ts",
     "typecheck": "tsc -p ."

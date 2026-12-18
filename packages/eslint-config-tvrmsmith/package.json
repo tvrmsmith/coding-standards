@@ -6,6 +6,9 @@
   "description": "Curated off-the-shelf ESLint preset enforcing the tvrmsmith coding standards.",
   "license": "MIT",
   "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.18"
+  },
   "exports": {
     ".": "./index.ts",
     "./base": "./base.ts",

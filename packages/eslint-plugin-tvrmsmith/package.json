@@ -6,6 +6,9 @@
   "description": "The custom ESLint rules behind the tvrmsmith coding standards — the guidelines with no off-the-shelf equivalent.",
   "license": "MIT",
   "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.18"
+  },
   "exports": {
     ".": "./index.ts",
     "./package.json": "./package.json"
