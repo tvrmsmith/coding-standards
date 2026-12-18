@@ -26,7 +26,12 @@ if ! command -v golangci-lint >/dev/null 2>&1; then
   exit 1
 fi
 
-real_go=$(command -v go) || { echo "build: no go on PATH" >&2; exit 1; }
+command -v go >/dev/null 2>&1 || { echo "build: no go on PATH" >&2; exit 1; }
+# The toolchain's own binary, not whatever `go` on PATH is: a version manager's shim (mise, asdf)
+# resolves `go` through PATH again, and once the shim below is first on PATH it would find that
+# instead and recurse forever.
+real_go="$(go env GOROOT)/bin/go"
+[ -x "$real_go" ] || { echo "build: no go binary at $real_go" >&2; exit 1; }
 
 # staticcheck's `unused` calls objectpath.For once per object, and each call walks the whole
 # package scope, so its cost grows with the square of package size: minutes on a package of
@@ -41,8 +46,17 @@ real_go=$(command -v go) || { echo "build: no go on PATH" >&2; exit 1; }
 gotools=v0.7.0-0.dev.0.20261024222742-fa9ae6d1a5e9
 gotools_lacking_fix="v0.8.1 v0.8.2"
 
+built=bin/tvrmsmith-gcl
+
+# Live lint hooks run $built while this builds, so it is built into a staging directory beside it,
+# proven there, and only then renamed over the old one. The rename gives the path a new inode,
+# which macOS needs: it caches a binary's code signature by inode and SIGKILLs one rewritten in
+# place (exit 137). A failed build leaves the old binary in place.
+mkdir -p "$(dirname "$built")"
 shim=$(mktemp -d)
-trap 'rm -rf "$shim"' EXIT
+stage=$(mktemp -d "$(dirname "$built")/.build.XXXXXX")
+trap 'rm -rf "$shim" "$stage"' EXIT
+staged=$stage/$(basename "$built")
 cat > "$shim/go" <<'SHIM'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -62,24 +76,18 @@ exec "$REAL_GO" "$@"
 SHIM
 chmod +x "$shim/go"
 
-built=bin/tvrmsmith-gcl
-
-# macOS caches a binary's code signature by inode and SIGKILLs a binary rewritten in place
-# (exit 137), so the old one is removed and the build writes a new file.
-rm -f "$built"
-
 echo "building golangci-lint $pinned with the personal plugin and honnef.co/go/tools at $gotools"
 PATH="$shim:$PATH" REAL_GO="$real_go" PINNED="$pinned" GOTOOLS="$gotools" \
-  GOTOOLS_LACKING_FIX="$gotools_lacking_fix" golangci-lint custom
+  GOTOOLS_LACKING_FIX="$gotools_lacking_fix" golangci-lint custom --destination "$stage"
 
-[ -x "$built" ] || { echo "build: golangci-lint custom did not produce $built" >&2; exit 1; }
+[ -x "$staged" ] || { echo "build: golangci-lint custom did not produce $staged" >&2; exit 1; }
 
 # The shim depends on `custom` running `go mod tidy` from PATH after its own edits. If that ever
 # changes, the binary builds fine against the old staticcheck, so the build info is the proof.
-overridden=$("$real_go" version -m "$built" | grep -F "=>"$'\t'"honnef.co/go/tools"$'\t'"$gotools"$'\t' || true)
+overridden=$("$real_go" version -m "$staged" | grep -F "=>"$'\t'"honnef.co/go/tools"$'\t'"$gotools"$'\t' || true)
 if [ -z "$overridden" ]; then
-  echo "build: $built was not built with the go-tools override:" >&2
-  "$real_go" version -m "$built" | grep -F honnef.co/go/tools | sed 's/^/  /' >&2
+  echo "build: $staged was not built with the go-tools override:" >&2
+  "$real_go" version -m "$staged" | grep -F honnef.co/go/tools | sed 's/^/  /' >&2
   exit 1
 fi
 
@@ -87,13 +95,19 @@ fi
 # register leaves a perfectly good binary that silently enables nothing. `help linters` cannot
 # answer this — it takes no --config, and a custom linter only exists once a config declares it
 # — so the proof is a real run over test/smoke, which holds one deliberate violation.
-found=$(cd test/smoke && "../../$built" run --config ../../golangci.yml --issues-exit-code 0 \
-  --output.text.print-issued-lines=false --output.text.colors=false . 2>&1)
+#
+# --allow-serial-runners for the same reason the lint hook passes it: golangci-lint holds one lock
+# per machine, and a run that cannot take it within five seconds exits 3 rather than waiting for
+# a hook running in another repository or worktree.
+found=$(cd test/smoke && "../../$staged" run --config ../../golangci.yml --issues-exit-code 0 \
+  --allow-serial-runners --output.text.print-issued-lines=false --output.text.colors=false . 2>&1)
 case "$found" in
   *tvrmsmith-comment-block-length*) ;;
-  *) echo "build: $built reported nothing on the deliberate violation in test/smoke:" >&2
+  *) echo "build: $staged reported nothing on the deliberate violation in test/smoke:" >&2
      printf '%s\n' "$found" | sed 's/^/  /' >&2
      exit 1 ;;
 esac
+
+mv -f "$staged" "$built"
 
 echo "ok  $(cd "$(dirname "$built")" && pwd)/$(basename "$built")"

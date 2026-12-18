@@ -1,0 +1,115 @@
+# Notices when the Archon release in .github/archon-pin falls behind upstream.
+#
+# issue-to-pr.yml installs Archon from source at that one commit. Dependabot does not read the
+# pin, so nothing else notices when Archon ships a release: runs keep working on the old one.
+#
+# Like golangci-pin.yml, this runs on its own schedule and files an issue instead of failing a
+# check, and the issue starts an Issue to PR run that raises the pin. The pin lives outside
+# .github/workflows so that run can change it: Issue to PR runs are told not to edit workflows,
+# and its app could not push a workflow change anyway.
+name: Archon pin
+
+on:
+  schedule:
+    # Mondays, early, half an hour after golangci-pin.yml.
+    - cron: "30 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  # To start Issue to PR on the issue this files: an issue opened with the job
+  # token starts no workflow by itself, but a dispatch with it does.
+  actions: write
+
+jobs:
+  check:
+    name: compare the pin against the latest release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: File an issue when the pin is behind
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHON_REPO: https://github.com/coleam00/Archon
+        run: |
+          set -euo pipefail
+
+          pinned=$(sed -n 's/^version: *//p' .github/archon-pin | head -1)
+          pinned_commit=$(sed -n 's/^commit: *//p' .github/archon-pin | head -1)
+          if [ -z "$pinned" ] || [ -z "$pinned_commit" ]; then
+            echo "no version: or commit: line in .github/archon-pin" >&2
+            exit 1
+          fi
+
+          # Release tags, read with git rather than the releases API: a tag is what the pin
+          # names. Only plain vX.Y.Z tags count, so a prerelease never files an issue.
+          tags="$(git ls-remote --tags "$ARCHON_REPO")"
+          latest="$(awk '{print $2}' <<<"$tags" |
+            sed -n 's#^refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' |
+            sort -V | tail -n 1)"
+          if [ -z "$latest" ]; then
+            echo "no vX.Y.Z release tags in $ARCHON_REPO" >&2
+            exit 1
+          fi
+          # An annotated tag's own line names the tag object; its ^{} line names the commit.
+          latest_commit="$(awk -v t="refs/tags/$latest^{}" '$2 == t {print $1}' <<<"$tags")"
+          if [ -z "$latest_commit" ]; then
+            latest_commit="$(awk -v t="refs/tags/$latest" '$2 == t {print $1}' <<<"$tags")"
+          fi
+          echo "pinned $pinned ($pinned_commit), latest $latest ($latest_commit)"
+
+          if [ "$pinned_commit" = "$latest_commit" ]; then
+            exit 0
+          fi
+          # A pin already ahead of the newest release, raised by hand, is not behind.
+          if [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -n 1)" = "$pinned" ]; then
+            echo "the pin is not behind"
+            exit 0
+          fi
+
+          # The version goes in the title so the dedupe is per release, as in golangci-pin.yml.
+          title="Archon $latest is out, .github/archon-pin pins $pinned"
+          if [ -n "$(gh issue list --state open --search "$title in:title" --json number --jq '.[].number')" ]; then
+            echo "already filed"
+            exit 0
+          fi
+
+          url="$(gh issue create --title "$title" --label ready-for-agent --body "$(cat <<EOF
+          \`.github/archon-pin\` pins Archon **$pinned** (\`$pinned_commit\`). The latest release is
+          **$latest**, at commit \`$latest_commit\`.
+
+          Raising it is an edit to the \`version:\` and \`commit:\` lines of that file, to
+          \`$latest\` and \`$latest_commit\`. issue-to-pr.yml reads both from there.
+
+          Before raising it, check that the new release still takes everything issue-to-pr.yml does
+          with it, because no CI job runs Archon: a release that breaks one of these would only show
+          on the next issue. Install it the way the workflow does (\`git fetch --depth 1\` of the
+          commit, then \`bun install --frozen-lockfile\`), and run its CLI with
+          \`bun --cwd packages/cli src/cli.ts\`:
+
+          - \`ai default claude\` and \`doctor\` still exist.
+          - \`workflow run --help\` still takes the workflow name as its first argument, and
+            \`--cwd\`, \`--branch\`, \`--input\` and \`--input-file\`.
+          - \`workflow run archon-ship --cwd <a clone of this repo> --input-file target=<a file>
+            --dry-run --default-stubs\` completes, and again with \`--input pull_request=<n>\`.
+          - archon-ship still declares the \`target\` and \`pull_request\` inputs.
+          - The install still has a \`claude-agent-sdk-linux-x64\` package with a \`claude\` binary
+            in it, which the Install step finds and the \`@claude\` reply step runs.
+
+          Say in the pull request what each check showed, and anything in
+          [the release notes](https://github.com/coleam00/Archon/releases/tag/$latest) that changes
+          how the workflow uses Archon. If a check fails, leave the pin where it is and say which.
+
+          Filed by .github/workflows/archon-pin.yml.
+          EOF
+          )")"
+
+          # Issue to PR takes this one bot issue to a pull request that raises
+          # the pin; it checks the title, label and closing line above before it
+          # does. Only a newly filed issue starts it, so an open issue is not
+          # worked again every week.
+          number="${url##*/}"
+          gh workflow run issue-to-pr.yml -f issue_number="$number"
+          echo "filed #$number and started Issue to PR on it"

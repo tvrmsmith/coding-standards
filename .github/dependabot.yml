@@ -4,7 +4,8 @@
 #
 # golangci-lint itself is not here and cannot be: its version is the hard pin in
 # go/.custom-gcl.yml, which Dependabot does not read. .github/workflows/golangci-pin.yml watches
-# that pin and files an issue when it falls behind.
+# that pin and files an issue when it falls behind. The Archon release issue-to-pr.yml installs is
+# the same case: .github/archon-pin, watched by .github/workflows/archon-pin.yml.
 version: 2
 
 updates:

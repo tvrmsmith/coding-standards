@@ -88,6 +88,13 @@ good binary that silently enables nothing, so `build.sh` finishes by running the
 `help linters` cannot answer the same question: it takes no `--config`, and a custom linter does
 not exist until a config declares it.
 
+Lint hooks keep running `bin/tvrmsmith-gcl` while `build.sh` rebuilds it, so the build happens
+in a staging directory under `bin/`, both proofs run on the staged binary, and only a binary that
+passed them is renamed over the old one. A failed build leaves the old binary working, and the
+rename gives the path a new inode, which macOS needs: it SIGKILLs a signed binary rewritten in
+place. The smoke run passes `--allow-serial-runners`, as the hook does, so it waits for a lint run
+elsewhere on the machine that holds golangci-lint's lock instead of exiting 3.
+
 ## The custom analyzers
 
 | Linter name | Rule | Guideline | Flags |
