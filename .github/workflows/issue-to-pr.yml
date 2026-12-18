@@ -30,11 +30,11 @@
 # this job is the only thing that acts on the comment. It marks the comment
 # with a rocket when it starts.
 #
-# golangci-lint pin issues: golangci-pin.yml files a weekly issue as
-# github-actions[bot] when the pin in go/.custom-gcl.yml falls behind, and
-# starts this workflow on it, since an issue that bot opens starts nothing by
-# itself. That issue is the one bot-written issue this workflow takes, so each
-# comes back as a pull request that raises the pin.
+# Pin issues: golangci-pin.yml and archon-pin.yml each file a weekly issue as
+# github-actions[bot] when their pin (go/.custom-gcl.yml, .github/archon-pin)
+# falls behind, and start this workflow on it, since an issue that bot opens
+# starts nothing by itself. Those issues are the only bot-written issues this
+# workflow takes, so each comes back as a pull request that raises the pin.
 #
 # Questions the issue doesn't settle: the run is told to take the reading that
 # matches the issue's words most literally and to say in the pull request
@@ -51,9 +51,13 @@
 #     code never runs with these secrets. Ids are used
 #     instead of logins because a renamed login can be re-registered by someone
 #     else. Issues from anyone else are ignored, even on public repos. The one
-#     exception is golangci-pin.yml's pin notice: author github-actions[bot],
-#     which only a workflow in this repo can write as, with that workflow's
-#     exact title, label and closing line. No other bot issue is taken.
+#     exceptions are the pin notices of golangci-pin.yml and archon-pin.yml:
+#     author github-actions[bot], which only a workflow in this repo can write
+#     as, with that workflow's exact title, label and closing line. No other
+#     bot issue is taken.
+#   - The Archon commit comes from .github/archon-pin as it is at the commit
+#     this workflow runs from, so a pull request's branch cannot change which
+#     Archon a run on it installs.
 #   - A reply run gives Claude read tools and git diff, log and show only,
 #     loads no settings or hooks from the pull request's branch, and gets no
 #     GitHub token. Its reply is scrubbed of tokens before it is posted with
@@ -119,14 +123,13 @@ env:
   # tvrmsmith. Its new issues start a run on their own too, so an issue an
   # agent opens under this account starts a build.
   PERSONAL_ACCOUNT_ID: "455108"
-  # github-actions[bot]. Only its golangci-lint pin issues are taken; see the
+  # github-actions[bot]. Only its golangci-lint and Archon pin issues are taken; see the
   # first step.
   ACTIONS_BOT_ID: "41898282"
   # Runs after the first on one issue, each with a fresh hour-long token.
   MAX_CONTINUATIONS: "2"
-  # Archon from Trevor's fork, pinned to a commit.
-  ARCHON_REPO: https://github.com/tvrmsmith/Archon
-  ARCHON_SHA: 39ecb6d102acb5fa315f38865f30a92f6265309e
+  # Archon upstream, at the release commit .github/archon-pin names.
+  ARCHON_REPO: https://github.com/coleam00/Archon
   ARCHON_TELEMETRY_DISABLED: "1"
   DO_NOT_TRACK: "1"
 
@@ -309,19 +312,30 @@ jobs:
             echo "::error::Issue #$ISSUE_NUMBER is $state."
             exit 1
           fi
-          # The one bot issue that starts work: the pin notice golangci-pin.yml
-          # files with the job token, which starts this run itself because an
-          # issue opened by that token starts no workflow. Only a workflow in
-          # this repo can write as github-actions[bot] here; the title, label and
-          # closing line narrow it to that one workflow's notice.
+          # The only bot issues that start work: the pin notices golangci-pin.yml
+          # and archon-pin.yml file with the job token, which start this run
+          # themselves because an issue opened by that token starts no workflow.
+          # Only a workflow in this repo can write as github-actions[bot] here;
+          # the title, label and closing line narrow it to those two notices.
           title="$(jq -r '.title' <<<"$issue_json")"
-          pin_title='^golangci-lint v[0-9]+[.][0-9]+[.][0-9]+ is out, go/[.]custom-gcl[.]yml pins v[0-9]+[.][0-9]+[.][0-9]+$'
-          filed_by="Trevor filed it."
+          golangci_title='^golangci-lint v[0-9]+[.][0-9]+[.][0-9]+ is out, go/[.]custom-gcl[.]yml pins v[0-9]+[.][0-9]+[.][0-9]+$'
+          archon_title='^Archon v[0-9]+[.][0-9]+[.][0-9]+ is out, [.]github/archon-pin pins v[0-9]+[.][0-9]+[.][0-9]+$'
+          notice=""
           if [ "$author_id" = "$ACTIONS_BOT_ID" ] &&
-            [[ "$title" =~ $pin_title ]] &&
-            jq -e '[.labels[].name] | index("ready-for-agent")' <<<"$issue_json" >/dev/null &&
-            jq -e '(.body // "") | rtrimstr("\n") | endswith("Filed by .github/workflows/golangci-pin.yml.")' <<<"$issue_json" >/dev/null; then
-            filed_by="The golangci-pin.yml workflow in this repo filed it on its weekly check, and Trevor set that workflow up to have the pin raised this way."
+            jq -e '[.labels[].name] | index("ready-for-agent")' <<<"$issue_json" >/dev/null; then
+            if [[ "$title" =~ $golangci_title ]]; then
+              notice=golangci-pin.yml
+            elif [[ "$title" =~ $archon_title ]]; then
+              notice=archon-pin.yml
+            fi
+            if [ -n "$notice" ] &&
+              ! jq -e --arg line "Filed by .github/workflows/$notice." '(.body // "") | rtrimstr("\n") | endswith($line)' <<<"$issue_json" >/dev/null; then
+              notice=""
+            fi
+          fi
+          filed_by="Trevor filed it."
+          if [ -n "$notice" ]; then
+            filed_by="The $notice workflow in this repo filed it on its weekly check, and Trevor set that workflow up to have the pin raised this way."
           elif ! allowed "$author_id"; then
             echo "::error::Issue #$ISSUE_NUMBER was not written by an allowed account (author id $author_id)."
             exit 1
@@ -364,11 +378,21 @@ jobs:
           bun-version: 1.4.5
 
       - name: Install Archon
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The pin is read from the commit this workflow runs from, never from
+          # the checkout, which on a comment run is the pull request's branch.
+          archon_sha="$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/archon-pin?ref=$GITHUB_SHA" \
+            -H "Accept: application/vnd.github.raw" | sed -n 's/^commit: *//p' | head -n 1)"
+          if ! [[ "$archon_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::.github/archon-pin has no commit: line with a full commit hash."
+            exit 1
+          fi
           archon_dir="$RUNNER_TEMP/archon"
           git init -q "$archon_dir"
-          git -C "$archon_dir" fetch -q --depth 1 "$ARCHON_REPO" "$ARCHON_SHA"
+          git -C "$archon_dir" fetch -q --depth 1 "$ARCHON_REPO" "$archon_sha"
           git -C "$archon_dir" checkout -q FETCH_HEAD
           (cd "$archon_dir" && bun install --frozen-lockfile)
           echo "ARCHON_DIR=$archon_dir" >>"$GITHUB_ENV"
