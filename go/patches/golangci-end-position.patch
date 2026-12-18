@@ -1,0 +1,94 @@
+diff --git a/pkg/goanalysis/issue.go b/pkg/goanalysis/issue.go
+index 88a59e5..ae30fd4 100644
+--- a/pkg/goanalysis/issue.go
++++ b/pkg/goanalysis/issue.go
+@@ -25,6 +25,7 @@ type EncodingIssue struct {
+ 	Text                 string
+ 	Severity             string
+ 	Pos                  token.Position
++	End                  *result.EndPosition
+ 	LineRange            *result.Range
+ 	SuggestedFixes       []analysis.SuggestedFix
+ 	ExpectNoLint         bool
+diff --git a/pkg/goanalysis/runners.go b/pkg/goanalysis/runners.go
+index 56a4174..4012d3c 100644
+--- a/pkg/goanalysis/runners.go
++++ b/pkg/goanalysis/runners.go
+@@ -139,6 +139,7 @@ func buildIssues(diags []*Diagnostic, linterNameBuilder func(diag *Diagnostic) s
+ 			FromLinter:     linterName,
+ 			Text:           text,
+ 			Pos:            diag.Position,
++			End:            buildEnd(diag),
+ 			Pkg:            diag.Pkg,
+ 			SuggestedFixes: suggestedFixes,
+ 		})
+@@ -163,6 +164,21 @@ func buildIssues(diags []*Diagnostic, linterNameBuilder func(diag *Diagnostic) s
+ 	return issues
+ }
+ 
++// buildEnd returns where the diagnostic ends, or nil when the analyzer gave no end
++// or the end isn't in the reported file (as in a cgo file mapped by line directives).
++func buildEnd(diag *Diagnostic) *result.EndPosition {
++	if !diag.End.IsValid() || diag.End <= diag.Pos || isOutsideFile(diag.File, diag.End) {
++		return nil
++	}
++
++	end := GetFilePositionFor(diag.Pkg.Fset, diag.End)
++	if end.Filename != diag.Position.Filename {
++		return nil
++	}
++
++	return &result.EndPosition{Line: end.Line, Column: end.Column}
++}
++
+ func isOutsideFile(f *token.File, p token.Pos) bool {
+ 	return int(p) < f.Base() || int(p) > f.Base()+f.Size()
+ }
+diff --git a/pkg/goanalysis/runners_cache.go b/pkg/goanalysis/runners_cache.go
+index 4e6ab9a..1ab7e4c 100644
+--- a/pkg/goanalysis/runners_cache.go
++++ b/pkg/goanalysis/runners_cache.go
+@@ -43,6 +43,7 @@ func saveIssuesToCache(allPkgs []*packages.Package, pkgsFromCache map[*packages.
+ 						Text:                 issue.Text,
+ 						Severity:             issue.Severity,
+ 						Pos:                  cache.RelativePosition(pkg.Module, issue.Pos),
++						End:                  issue.End,
+ 						LineRange:            issue.LineRange,
+ 						SuggestedFixes:       issue.SuggestedFixes,
+ 						ExpectNoLint:         issue.ExpectNoLint,
+@@ -115,6 +116,7 @@ func loadIssuesFromCache(pkgs []*packages.Package, lintCtx *linter.Context,
+ 						Text:                 issue.Text,
+ 						Severity:             issue.Severity,
+ 						Pos:                  cache.AbsolutionPosition(pkg.Module, issue.Pos),
++						End:                  issue.End,
+ 						LineRange:            issue.LineRange,
+ 						SuggestedFixes:       issue.SuggestedFixes,
+ 						Pkg:                  pkg,
+diff --git a/pkg/result/issue.go b/pkg/result/issue.go
+index 2587fff..c979fde 100644
+--- a/pkg/result/issue.go
++++ b/pkg/result/issue.go
+@@ -13,6 +13,12 @@ type Range struct {
+ 	From, To int
+ }
+ 
++// EndPosition is where a linter says an issue ends.
++// It has no file name: the issue always ends in Pos.Filename.
++type EndPosition struct {
++	Line, Column int
++}
++
+ type Issue struct {
+ 	FromLinter string
+ 	Text       string
+@@ -27,6 +33,10 @@ type Issue struct {
+ 
+ 	Pos token.Position
+ 
++	// End is set when the linter reports where the issue ends,
++	// such as an analyzer's [analysis.Diagnostic.End].
++	End *EndPosition `json:",omitempty"`
++
+ 	LineRange *Range `json:",omitempty"`
+ 
+ 	// HunkPos is used only when golangci-lint is run over a diff

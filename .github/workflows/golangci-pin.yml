@@ -65,13 +65,16 @@ jobs:
           \`go/.custom-gcl.yml\` pins **$pinned**. The latest release is **$latest**.
 
           Raising it is an edit to that one line and a rerun of \`go/build.sh\`, which rebuilds
-          the binary with the plugin against the new version. Two things to check while doing it:
+          the binary with the plugin against the new version. Three things to check while doing it:
 
           - the plugin module links against golangci-lint's internals, so \`go/plugin/go.mod\` may
-            need \`golang.org/x/tools\` moved to whatever the new version builds with, and
+            need \`golang.org/x/tools\` moved to whatever the new version builds with,
           - a release can add, rename or retire a linter, so re-read \`go/golangci.yml\` against
             [the release notes](https://github.com/golangci/golangci-lint/releases/tag/$latest)
-            rather than assuming the enable list still means what it did.
+            rather than assuming the enable list still means what it did, and
+          - \`go/build.sh\` applies \`go/patches/golangci-end-position.patch\` to golangci-lint's
+            source and refuses to build when it no longer applies. If the new release reports
+            \`analysis.Diagnostic.End\` itself, drop the patch as build.sh says; if not, rebase it.
 
           \`go/test\` is the proof either way: it fails if any enabled linter stops reporting.
 
