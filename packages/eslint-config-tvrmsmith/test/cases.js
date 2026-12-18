@@ -1469,8 +1469,9 @@ const password = process.env.DB_PASSWORD`,
     rule: 'sonarjs/no-hardcoded-secrets',
     scope: 'source',
     // Sonar wants a secret-shaped *name* bound to a long enough literal, and it only looks
-    // at bindings something reads.
-    violating: `const apiKey = 'abcdefghijklmnopqrstuvwxyz0123456789ABCD'
+    // at bindings something reads. Since 4.2.3 it also skips values its shared patterns call
+    // placeholders, such as any containing abcd or 123456, so the literal avoids both.
+    violating: `const apiKey = 'zyxwvutsrqponmlkjihgfedcba9876543210ZYXW'
 export const use = () => apiKey`,
     compliant: `const apiKey = process.env.API_KEY
 export const use = () => apiKey`,
