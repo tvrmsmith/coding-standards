@@ -26,7 +26,12 @@ if ! command -v golangci-lint >/dev/null 2>&1; then
   exit 1
 fi
 
-real_go=$(command -v go) || { echo "build: no go on PATH" >&2; exit 1; }
+command -v go >/dev/null 2>&1 || { echo "build: no go on PATH" >&2; exit 1; }
+# The toolchain's own binary, not whatever `go` on PATH is: a version manager's shim (mise, asdf)
+# resolves `go` through PATH again, and once the shim below is first on PATH it would find that
+# instead and recurse forever.
+real_go="$(go env GOROOT)/bin/go"
+[ -x "$real_go" ] || { echo "build: no go binary at $real_go" >&2; exit 1; }
 
 # staticcheck's `unused` calls objectpath.For once per object, and each call walks the whole
 # package scope, so its cost grows with the square of package size: minutes on a package of
