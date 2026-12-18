@@ -105,7 +105,13 @@ go_lint() {
     # GOMEMLIMIT beside it, because a repo whose live heap passes a fixed limit makes the collector
     # run almost continuously, which costs more CPU than the default it replaced. go/README.md has
     # the measurements.
-    if ! (cd "$module" && GOGC=${GOGC:-200} "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
+    #
+    # GOMAXPROCS=2 unless the caller set GOMAXPROCS, and nice -n 10, because the hook runs beside
+    # whatever else the machine is doing and a cold run takes every core at full priority. Both
+    # spend the same total CPU, spread over longer and at lower priority: a cold package took 4.8 s
+    # wall instead of 3.2 s. The findings are identical; the scheduler decides when the analysis
+    # runs, never what it reads. A caller with cores to spare sets GOMAXPROCS higher.
+    if ! (cd "$module" && GOGC=${GOGC:-200} GOMAXPROCS=${GOMAXPROCS:-2} nice -n 10 "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
       --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
       --output.json.path "$report" "${packages[@]}") </dev/null; then
       status=1
