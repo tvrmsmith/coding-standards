@@ -1,12 +1,15 @@
+import type { ESLint, Linter } from 'eslint'
 import jestDom from 'eslint-plugin-jest-dom'
 import jsxA11y from 'eslint-plugin-jsx-a11y'
 import react from 'eslint-plugin-react'
-import reactHooks from 'eslint-plugin-react-hooks'
+import reactHooksPlugin from 'eslint-plugin-react-hooks'
 import noEffect from 'eslint-plugin-react-you-might-not-need-an-effect'
 import sonarjs from 'eslint-plugin-sonarjs'
 import testingLibrary from 'eslint-plugin-testing-library'
 
 import { e2eFiles, sourceFiles, testFiles } from './globs.ts'
+
+const reactHooks = reactHooksPlugin as unknown as ESLint.Plugin
 
 /**
  * React/RTL slice. A non-React package should not load this — spread `base` alone there.
@@ -108,7 +111,7 @@ const reactTests = {
     'testing-library/no-wait-for-side-effects': 'error',
     'testing-library/no-wait-for-snapshot': 'error',
   },
-}
+} satisfies Linter.Config
 
 /**
  * A2/D5: jest-dom, test files only, not end-to-end specs. `eslint-plugin-jest-dom` has no
@@ -138,7 +141,7 @@ const reactJestDom = {
     'jest-dom/prefer-to-have-text-content': 'error',
     'jest-dom/prefer-to-have-value': 'error',
   },
-}
+} satisfies Linter.Config
 
 /** F1–F8, F10, F11 — "You might not need an Effect", production source and tests alike. */
 const reactSource = {
@@ -187,7 +190,7 @@ const reactSource = {
     // wrong in ways that need a human.
     'react-hooks/exhaustive-deps': 'warn',
   },
-}
+} satisfies Linter.Config
 
 /**
  * The rest of React: JSX correctness, the render-time bugs, and the two DOM escape hatches
@@ -297,7 +300,7 @@ const reactJsx = {
     // `setX(x)` with the current value: React bails out, so the line does nothing.
     'sonarjs/no-useless-react-setstate': 'error',
   },
-}
+} satisfies Linter.Config
 
 /**
  * Accessibility. The only defect class the rest of the preset leaves entirely uncovered, and
@@ -331,14 +334,15 @@ const reactJsx = {
  * upstream's, read out of their recommended config rather than copied. Copying it would be a
  * stale cache of a table maintained against the ARIA spec.
  *
- * @param {Record<string, string>} rules rule id to severity
+ * @param rules rule id to severity
  */
-const withUpstreamOptions = (rules) =>
+const withUpstreamOptions = (rules: Record<string, Linter.StringSeverity>): Linter.RulesRecord =>
   Object.fromEntries(
     Object.entries(rules).map(([rule, severity]) => {
-      const upstream = jsxA11y.flatConfigs.recommended.rules[rule]
+      const upstream = jsxA11y.flatConfigs.recommended.rules?.[rule]
       const options = Array.isArray(upstream) ? upstream.slice(1) : []
-      return [rule, options.length > 0 ? [severity, ...options] : severity]
+      const entry: Linter.RuleEntry = options.length > 0 ? [severity, ...options] : severity
+      return [rule, entry]
     }),
   )
 
@@ -439,6 +443,6 @@ const reactA11y = {
     // cannot tell which it is looking at.
     'sonarjs/table-header-reference': 'warn',
   }),
-}
+} satisfies Linter.Config
 
 export default [reactTests, reactJestDom, reactSource, reactJsx, reactA11y]

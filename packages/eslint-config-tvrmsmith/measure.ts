@@ -35,7 +35,7 @@ const root = resolve(target)
 const TEST_FILE = /\.(test|spec)\.(ts|tsx|js|jsx|mts|cts|mjs|cjs)$/
 
 /** `node_modules` dwarfs the tree and none of it is the target's own code. */
-function* walk(dir) {
+function* walk(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
     const path = join(dir, entry.name)
@@ -66,8 +66,8 @@ const eslint = new ESLint({
   ],
 })
 
-const counts = new Map()
-const filesHit = new Map()
+const counts = new Map<string, number>()
+const filesHit = new Map<string, Set<string>>()
 for (const result of await eslint.lintFiles(files)) {
   for (const message of result.messages) {
     const id = message.ruleId ?? `fatal: ${message.message}`
@@ -80,5 +80,5 @@ for (const result of await eslint.lintFiles(files)) {
 console.log(`${files.length} test files under ${root}\n`)
 console.log(`${'hits'.padStart(7)} ${'files'.padStart(6)}  rule`)
 for (const [id, n] of [...counts].sort((a, b) => b[1] - a[1])) {
-  console.log(`${String(n).padStart(7)} ${String(filesHit.get(id).size).padStart(6)}  ${id}`)
+  console.log(`${String(n).padStart(7)} ${String(filesHit.get(id)?.size ?? 0).padStart(6)}  ${id}`)
 }

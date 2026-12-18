@@ -2,10 +2,11 @@ import { readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import tsParser from '@typescript-eslint/parser'
 import { ESLint } from 'eslint'
+import type { Linter } from 'eslint'
 import jest from 'eslint-plugin-jest'
 import { testFiles } from './globs.ts'
 
-const CANDIDATES = {
+const CANDIDATES: Linter.RulesRecord = {
   // A5 family: the assertion or the whole test never runs
   'jest/expect-expect': 'error',
   'jest/no-focused-tests': 'error',
@@ -30,7 +31,7 @@ const CANDIDATES = {
 
 const root = resolve(process.argv[2])
 const TEST_FILE = /\.(test|spec)\.(ts|tsx|js|jsx|mts|cts|mjs|cjs)$/
-function* walk(dir) {
+function* walk(dir: string): Generator<string> {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name.startsWith('.')) continue
     const p = join(dir, e.name)
@@ -45,7 +46,7 @@ const eslint = new ESLint({
     { files: testFiles, plugins: { jest }, settings: { jest: { globalPackage: 'vitest' } }, rules: CANDIDATES },
   ],
 })
-const counts = new Map(); const hits = new Map()
+const counts = new Map<string, number>(); const hits = new Map<string, Set<string>>()
 for (const r of await eslint.lintFiles(files)) {
   for (const m of r.messages) {
     const id = m.ruleId ?? `fatal: ${m.message.slice(0,70)}`
@@ -54,4 +55,4 @@ for (const r of await eslint.lintFiles(files)) {
   }
 }
 console.log(`${files.length} test files\n${'hits'.padStart(7)} ${'files'.padStart(6)}  rule`)
-for (const [id, n] of [...counts].sort((a,b)=>b[1]-a[1])) console.log(`${String(n).padStart(7)} ${String(hits.get(id).size).padStart(6)}  ${id}`)
+for (const [id, n] of [...counts].sort((a,b)=>b[1]-a[1])) console.log(`${String(n).padStart(7)} ${String(hits.get(id)?.size ?? 0).padStart(6)}  ${id}`)

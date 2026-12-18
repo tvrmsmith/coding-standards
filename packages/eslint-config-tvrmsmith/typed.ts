@@ -1,8 +1,11 @@
-import tseslint from '@typescript-eslint/eslint-plugin'
+import tseslintPlugin from '@typescript-eslint/eslint-plugin'
+import type { ESLint, Linter } from 'eslint'
 import jest from 'eslint-plugin-jest'
 import sonarjs from 'eslint-plugin-sonarjs'
 
 import { sourceFiles, testFiles } from './globs.ts'
+
+const tseslint = tseslintPlugin as unknown as ESLint.Plugin
 
 /**
  * The type-aware layer. **Not** part of the default export, and that is the whole point of
@@ -142,7 +145,7 @@ const typescript = {
     '@typescript-eslint/no-confusing-void-expression': ['warn', { ignoreArrowShorthand: true }],
     '@typescript-eslint/no-meaningless-void-operator': 'warn',
   },
-}
+} satisfies Linter.Config
 
 /**
  * SonarJS's type-aware rules, minus everything another plugin here already owns. Sonar
@@ -218,7 +221,7 @@ const sonar = {
     // says nothing.
     'sonarjs/no-selector-parameter': 'warn',
   },
-}
+} satisfies Linter.Config
 
 /**
  * Typed test rules. `eslint-plugin-jest` carries four, and they close the A2/A5 gaps the
@@ -246,7 +249,7 @@ const tests = {
     // `expect(a).toBe(b)` where the two types cannot overlap: the assertion is unfalsifiable.
     'sonarjs/no-incompatible-assertion-types': 'error',
   },
-}
+} satisfies Linter.Config
 
 /**
  * The one type-aware React rule worth having. Sonar's `jsx-no-leaked-render` is the other,
@@ -260,7 +263,7 @@ const react = {
     // Mutating a prop is a React bug the type system will happily allow otherwise.
     'sonarjs/prefer-read-only-props': 'warn',
   },
-}
+} satisfies Linter.Config
 
 /** The typed layer for a package with no React. Pairs with `eslint-config-tvrmsmith/base`. */
 export const typedBase = [typescript, sonar, tests]

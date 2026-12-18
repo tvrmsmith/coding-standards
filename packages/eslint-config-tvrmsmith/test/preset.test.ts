@@ -5,12 +5,14 @@ import test, { describe } from 'node:test'
 
 import tsParser from '@typescript-eslint/parser'
 import { ESLint } from 'eslint'
+import type { Linter } from 'eslint'
 
 import base from '../base.ts'
 import preset from '../index.ts'
 import react from '../react.ts'
 import typed, { typedBase } from '../typed.ts'
 import { cases, preambles } from './cases.ts'
+import type { Case } from './cases.ts'
 
 const fixturePackage = join(dirname(fileURLToPath(import.meta.url)), 'fixture-package')
 
@@ -62,9 +64,12 @@ const fixtureFiles = {
   e2e: 'e2e/sample.spec.ts',
 }
 
-const filePathFor = (scope) => join(fixturePackage, fixtureFiles[scope])
+type Scope = keyof typeof fixtureFiles
+type Report = { rule: string; text: string }
 
-async function reportsOn(code, scope, wantsTypes = false) {
+const filePathFor = (scope: Scope) => join(fixturePackage, fixtureFiles[scope])
+
+async function reportsOn(code: string, scope: Scope, wantsTypes = false): Promise<Report[]> {
   const preamble = preambles[wantsTypes ? (scope === 'test' ? 'typedTest' : 'typedSource') : scope]
   const [result] = await (wantsTypes ? typedEslint : eslint).lintText(preamble + code, {
     filePath: filePathFor(scope),
@@ -72,7 +77,7 @@ async function reportsOn(code, scope, wantsTypes = false) {
   return result.messages.map((m) => ({ rule: m.ruleId ?? `fatal: ${m.message}`, text: m.message }))
 }
 
-async function rulesFiredOn(code, scope) {
+async function rulesFiredOn(code: string, scope: Scope) {
   return (await reportsOn(code, scope)).map((r) => r.rule)
 }
 
@@ -80,12 +85,12 @@ async function rulesFiredOn(code, scope) {
  * A case matches a report by rule id, and — for the several guidelines sharing
  * `no-restricted-syntax` — by the selector's own message too.
  */
-const matcherFor = ({ rule, selector }) =>
+const matcherFor = ({ rule, selector }: Case): ((report: Report) => boolean) =>
   selector
     ? (report) => report.rule === rule && report.text === selector.message
     : (report) => report.rule === rule
 
-const describeCase = ({ rule, selector, compliantScope }) => {
+const describeCase = ({ rule, selector, compliantScope }: Case) => {
   const label = selector ? `${rule} (${selector.selector})` : rule
   return compliantScope ? `${label} (compliant as ${compliantScope} spec)` : label
 }
@@ -96,9 +101,9 @@ const describeCase = ({ rule, selector, compliantScope }) => {
  * An entry set to `off` is excluded: those are the core rules the `typescript-eslint`
  * extension rules replace, and a rule that cannot report has nothing to write a fixture for.
  */
-const severityOf = (setting) => (Array.isArray(setting) ? setting[0] : setting)
+const severityOf = (setting: Linter.RuleEntry | undefined) => (Array.isArray(setting) ? setting[0] : setting)
 
-const enabledIn = (configs) =>
+const enabledIn = (configs: Linter.Config[]) =>
   new Set(
     configs.flatMap((config) =>
       Object.entries(config.rules ?? {})
@@ -116,7 +121,7 @@ const allRules = new Set([...enabledRules, ...typedRules])
  * follows from the rule being in the typed layer. Deriving it beats a `typed: true` field,
  * which would be a second place for the same fact to live and the only one that can be wrong.
  */
-const needsTypes = (rule) => typedRules.has(rule)
+const needsTypes = (rule: string) => typedRules.has(rule)
 
 describe('every enabled rule has a fixture case', () => {
   test('the case list and the preset name the same rules', () => {
@@ -168,7 +173,7 @@ describe('slice scoping', () => {
     assert.ok(!fired.some((r) => r?.startsWith('testing-library/')))
   })
 
-  const pluginRulesOn = async (code, path, prefix) => {
+  const pluginRulesOn = async (code: string, path: string, prefix: string) => {
     const [result] = await eslint.lintText(code, { filePath: join(fixturePackage, path) })
     return result.messages.map((m) => m.ruleId ?? '').filter((r) => r.startsWith(prefix))
   }
@@ -181,7 +186,7 @@ test('settings', async ({ page }) => {
   await page.getByTestId('save').click()
 })
 `
-    const componentTest = (source) => `
+    const componentTest = (source: string) => `
 import { render } from '${source}'
 declare const App: () => JSX.Element
 it('a', () => { render(<App />).getByRole('button') })
@@ -245,13 +250,13 @@ expect(el.getAttribute('type')).toBe('text')
   })
 
   /**
-   * @param {string} rule
-   * @param {import('eslint').Linter.Config[]} configs to resolve the plugin from
+   * @param configs to resolve the plugin from
    */
-  const isTypeAware = (rule, configs) => {
+  const isTypeAware = (rule: string, configs: Linter.Config[]) => {
     const [namespace, ...rest] = rule.split('/')
-    const plugin = configs.find((config) => config.plugins?.[namespace])?.plugins[namespace]
-    return Boolean(plugin?.rules?.[rest.join('/')]?.meta?.docs?.requiresTypeChecking)
+    const plugin = configs.find((config) => config.plugins?.[namespace])?.plugins?.[namespace]
+    const docs = plugin?.rules?.[rest.join('/')]?.meta?.docs
+    return Boolean(docs && 'requiresTypeChecking' in docs && docs.requiresTypeChecking)
   }
 
   test('the default export enables no type-aware rule', () => {
@@ -283,9 +288,11 @@ expect(el.getAttribute('type')).toBe('text')
   test('the typed layer turns off the base rule its jest-aware copy replaces', () => {
     // Both `@typescript-eslint/unbound-method` and `jest/unbound-method` would otherwise report
     // the same line in a test file, and the jest one is the copy that knows about `jest.fn()`.
-    const inTests = typed.find((config) => config.name === 'tvrmsmith/typed/tests')
-    assert.equal(inTests.rules['@typescript-eslint/unbound-method'], 'off')
-    assert.equal(inTests.rules['jest/unbound-method'], 'error')
+    const inTests: Linter.Config | undefined = typed.find(
+      (config) => config.name === 'tvrmsmith/typed/tests',
+    )
+    assert.equal(inTests?.rules?.['@typescript-eslint/unbound-method'], 'off')
+    assert.equal(inTests?.rules?.['jest/unbound-method'], 'error')
   })
 
   test('no vitest-plugin rule is enabled', () => {
@@ -317,7 +324,7 @@ describe('assertion-intent rules cover both runners', () => {
   const violation = `it('a', () => { expect(list.length).toBe(3) })`
   const declarations = `declare const list: string[]\n`
 
-  const firedOn = async (source) => {
+  const firedOn = async (source: string) => {
     const [result] = await eslint.lintText(source, { filePath: filePathFor('test') })
     return result.messages.map((m) => m.ruleId ?? `fatal: ${m.message}`)
   }
@@ -338,7 +345,7 @@ describe('assertion-intent rules cover both runners', () => {
 })
 
 describe('the fixture package lints clean', () => {
-  const reportsFrom = async (instance) => {
+  const reportsFrom = async (instance: ESLint) => {
     const results = await instance.lintFiles([join(fixturePackage, 'src')])
     return results.flatMap((r) =>
       r.messages.map((m) => `${r.filePath}: ${m.ruleId ?? m.message}`),

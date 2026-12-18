@@ -108,20 +108,20 @@ declare class Service { method(): void }
 declare const service: Service
 `
 
+export type Case = {
+  rule: string
+  selector?: { selector: string; message: string }
+  scope: 'test' | 'source'
+  compliantScope?: 'e2e'
+  violating: string
+  compliant: string
+}
+
 /**
  * `compliantScope: 'e2e'` lints the compliant sample as a Playwright spec under `e2e/`, and the
  * violating sample under `scope` as usual.
- *
- * @type {{
- *   rule: string,
- *   selector?: { selector: string, message: string },
- *   scope: 'test' | 'source',
- *   compliantScope?: 'e2e',
- *   violating: string,
- *   compliant: string,
- * }[]}
  */
-export const cases = [
+export const cases: Case[] = [
   // ---- base: A4, don't suppress null/missing value failures ----
   {
     rule: '@typescript-eslint/no-non-null-assertion',

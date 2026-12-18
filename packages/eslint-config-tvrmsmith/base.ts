@@ -1,10 +1,13 @@
-import tseslint from '@typescript-eslint/eslint-plugin'
+import tseslintPlugin from '@typescript-eslint/eslint-plugin'
+import type { ESLint, Linter } from 'eslint'
 import jest from 'eslint-plugin-jest'
 import regexp from 'eslint-plugin-regexp'
 import sonarjs from 'eslint-plugin-sonarjs'
 import tvrmsmith from 'eslint-plugin-tvrmsmith'
 
 import { sourceFiles, testFiles } from './globs.ts'
+
+const tseslint = tseslintPlugin as unknown as ESLint.Plugin
 
 /**
  * A4 — the `?.` half. `expect(user?.name).toBe('x')` passes `undefined` into the
@@ -89,11 +92,10 @@ export const assertionIntentSettings = {
  * earlier one's options wholesale rather than merging them. A consumer that already
  * configures `no-restricted-syntax` (React Native apps commonly do) must pass
  * its own selectors through `extraRestrictedSyntax`, or they are silently dropped.
- *
- * @param {{ extraRestrictedSyntax?: unknown[] }} [options]
- * @returns {import('eslint').Linter.Config[]}
  */
-export function createBase({ extraRestrictedSyntax = [] } = {}) {
+export function createBase({
+  extraRestrictedSyntax = [],
+}: { extraRestrictedSyntax?: unknown[] } = {}): Linter.Config[] {
   return [
     {
       name: 'tvrmsmith/base/no-suppression-before-assertion',
