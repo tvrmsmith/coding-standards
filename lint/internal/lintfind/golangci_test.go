@@ -324,7 +324,7 @@ func TestParseGolangCIEmptyFilenameIsUnparsed(t *testing.T) {
 }
 
 // TestParseGolangCITypecheckIgnoresScope pins G11: the real shape golangci
-// 2.13.2 emits when a package does not compile, one issue from "typecheck" at
+// 2.16.0 emits when a package does not compile, one issue from "typecheck" at
 // Pos.Line 1, Pos.Column 0, and no LineRange. It parses to one ordinary
 // Finding, Rule "typecheck", Message the Text verbatim, except IgnoresScope
 // is true: a package that failed to compile was never actually analysed, so

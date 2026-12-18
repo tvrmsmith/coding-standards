@@ -109,7 +109,7 @@ func ignoresGolangCIScope(linter string) bool {
 // otherwise, and StartColumn falls back to 1 when golangci writes 0, which
 // the typecheck linter genuinely does.
 //
-// In practice EndLine always equals Pos.Line today. golangci-lint 2.13.2 does
+// In practice EndLine always equals Pos.Line today. golangci-lint 2.16.0 does
 // not carry analysis.Diagnostic.End into its JSON report, so LineRange is nil
 // on every issue the pinned binary produces, including the spans the two
 // custom analyzers under go/plugin set. go/README.md records the consequence

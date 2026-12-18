@@ -67,6 +67,7 @@ func namedRegistryKey(named string) (srcpath.Root, error) {
 	if err != nil {
 		return srcpath.Root{}, fmt.Errorf("%w: %w", notADir, err)
 	}
+	//nolint:gosec // G703 traces TVRMSMITH_REGISTRY_KEY, a directory the caller names on purpose, and this stat only checks it is one
 	info, err := os.Stat(key.Dir())
 	if err != nil {
 		return srcpath.Root{}, fmt.Errorf("%w: %w", notADir, err)
@@ -101,11 +102,13 @@ func listedSpelling(parent, component string) string {
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
+	//nolint:gosec // G703 traces TVRMSMITH_REGISTRY_KEY, a directory the caller names on purpose, and this stat only compares identities
 	typed, err := os.Stat(filepath.Join(parent, component))
 	if err != nil {
 		return component
 	}
 	return spellingAmong(component, names, func(name string) bool {
+		//nolint:gosec // G703 traces TVRMSMITH_REGISTRY_KEY into parent, a directory the caller names on purpose, and this stat only compares identities
 		info, err := os.Stat(filepath.Join(parent, name))
 		return err == nil && os.SameFile(info, typed)
 	})
