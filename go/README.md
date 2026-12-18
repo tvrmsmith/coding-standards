@@ -78,7 +78,7 @@ back to an older commit than the one golangci-lint asks for. A comment above `ve
 does not matter: `custom` builds the version it is told to, not its own.
 
 ```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 ./build.sh
 ```
 
@@ -292,7 +292,7 @@ a finding belongs to `lint-changed`, which reads the JSON report and keeps only 
 touched.
 
 Known gap: a Go finding over a multi-line span is scoped by its first line alone. golangci-lint
-2.13.2 does not carry `analysis.Diagnostic.End` into its JSON report, so the `LineRange` the
+2.16.0 does not carry `analysis.Diagnostic.End` into its JSON report, so the `LineRange` the
 parser would widen the span from is nil on every issue, including the spans
 `commentblocklength` and `combineassertions` set. Extending an existing over-long comment block
 without touching the line the block is reported at therefore does not block today. Closing it
