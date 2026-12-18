@@ -190,7 +190,9 @@ authoring — the pair above covers it.
 
 A1 is the one guideline with no off-the-shelf rule in either language, so its TypeScript half is the
 single custom rule in [`eslint-plugin-tvrmsmith`](../eslint-plugin-tvrmsmith). warn: it proposes a
-restructure, and the `toEqual` vs `toMatchObject` choice is the author's.
+restructure, and the `toEqual` vs `toMatchObject` choice is the author's. It carries neither the
+indexed element nor the literal-key lookup (`headers.get('x-id')`) that Roslyn's `TVRM0001` groups,
+because its combined form is an object literal of property paths and a lookup has none.
 
 The Roslyn analyzer `no-reflection-member-write` (`TVRM0009`) has a TypeScript half only in part,
 and no custom rule. C# needs reflection to get past a `private set` or an `init`; TypeScript's

@@ -41,6 +41,12 @@ namespace Tvrmsmith.Analyzers;
 /// always works, so that shape is never one of the uncombinable assertions a scope exists for,
 /// and exempting it would turn the scope into a way to hide it.
 /// </para>
+/// <para>
+/// A lookup that differs only by a literal key groups the way an indexer does:
+/// <c>bag.GetValues("A")</c> beside <c>bag.GetValues("B")</c> is <c>bag["A"]</c> beside
+/// <c>bag["B"]</c> spelled as a method. A call repeated with the same arguments never joins a run,
+/// because combining the assertions would change how many times it runs.
+/// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
@@ -149,7 +155,8 @@ public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
         {
             var candidate = assertions[next];
             if (candidate?.IndexedRoot is null
-                || !SyntaxFactory.AreEquivalent(candidate.IndexedRoot, first.Receiver))
+                || !SyntaxFactory.AreEquivalent(candidate.IndexedRoot, first.Receiver)
+                || RepeatsACall(assertions, start, next))
             {
                 break;
             }
@@ -174,7 +181,8 @@ public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
         {
             var candidate = assertions[next];
             if (candidate?.Target is null
-                || !SyntaxFactory.AreEquivalent(candidate.Target, first.Target))
+                || !SyntaxFactory.AreEquivalent(candidate.Target, first.Target)
+                || RepeatsACall(assertions, start, next))
             {
                 break;
             }
@@ -183,6 +191,23 @@ public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
         }
 
         return end;
+    }
+
+    /// <summary>
+    /// Whether the assertion at <paramref name="candidate"/> calls something an earlier assertion
+    /// in the run from <paramref name="start"/> already called with the same arguments.
+    /// </summary>
+    private static bool RepeatsACall(Assertion?[] assertions, int start, int candidate)
+    {
+        for (var earlier = start; earlier < candidate; earlier++)
+        {
+            if (assertions[candidate]!.SharesACallWith(assertions[earlier]!))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void Report(
@@ -244,6 +269,32 @@ public sealed class CombineAssertionsOnSameObjectAnalyzer : DiagnosticAnalyzer
 
         /// <summary>Whether the assertion is <c>.Should().HaveCount(...)</c>.</summary>
         public bool IsHaveCount { get; }
+
+        /// <summary>
+        /// Whether both receivers make the same call, so combining them would change how many
+        /// times it runs. <c>GetValues("A").Single()</c> and <c>GetValues("B").Single()</c> share
+        /// none: each <c>Single()</c> includes the lookup it projects.
+        /// </summary>
+        public bool SharesACallWith(Assertion other)
+        {
+            foreach (var mine in AssertionSyntax.WalkReceiverSpine(Receiver))
+            {
+                if (mine is not InvocationExpressionSyntax)
+                {
+                    continue;
+                }
+
+                foreach (var theirs in AssertionSyntax.WalkReceiverSpine(other.Receiver))
+                {
+                    if (theirs is InvocationExpressionSyntax && SyntaxFactory.AreEquivalent(mine, theirs))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
 
         public static Assertion? Describe(
             StatementSyntax statement,

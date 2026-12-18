@@ -135,7 +135,9 @@ Three scoping decisions, each one a false positive not taken:
   assertion over it would change what the test does.
 - **The subject has to be a field selection.** `assert.NoError(t, err)` and
   `assert.Equal(t, want, got)` are already whole-value assertions, and a chain through a call
-  (`load().Title`, then `load().Size`) is two calls rather than one object.
+  (`load().Title`, then `load().Size`) is two calls rather than one object. Unlike Roslyn's
+  `TVRM0001`, this half takes no literal-key lookup (`h.Get("X-Id")`) or index either: the
+  combined assertion is an equality on the struct, and a lookup result has no field to land on.
 - **The root is a `types.Object`, not a name.** Two assertions on the same spelling in different
   scopes are not a group.
 
