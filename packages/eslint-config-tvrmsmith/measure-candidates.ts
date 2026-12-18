@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import tsParser from '@typescript-eslint/parser'
 import { ESLint } from 'eslint'
 import jest from 'eslint-plugin-jest'
-import { testFiles } from './globs.js'
+import { testFiles } from './globs.ts'
 
 const CANDIDATES = {
   // A5 family: the assertion or the whole test never runs

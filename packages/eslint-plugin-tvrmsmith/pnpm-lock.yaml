@@ -8,12 +8,21 @@ importers:
 
   .:
     devDependencies:
+      '@types/estree':
+        specifier: ^1.0.11
+        version: 1.0.11
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       '@typescript-eslint/parser':
         specifier: ^8.76.0
         version: 8.76.0(eslint@10.17.0)(typescript@6.0.3)
       eslint:
         specifier: ^10.17.0
         version: 10.17.0
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
 
 packages:
 
@@ -93,6 +102,9 @@ packages:
 
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
+
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@typescript-eslint/parser@8.76.0':
     resolution: {integrity: sha512-3eGOjslPhz/9Z+UMVI7G/4zPc1PseTX6OufRtD9kdEOyTLNgisAAMFs/3AdMUHzigs+Cdnqz74CsOKJcSouk6g==}
@@ -387,6 +399,9 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
@@ -478,6 +493,10 @@ snapshots:
   '@types/estree@1.0.11': {}
 
   '@types/json-schema@7.0.15': {}
+
+  '@types/node@26.6.12':
+    dependencies:
+      undici-types: 8.9.0
 
   '@typescript-eslint/parser@8.76.0(eslint@10.17.0)(typescript@6.0.3)':
     dependencies:
@@ -771,6 +790,8 @@ snapshots:
       prelude-ls: 1.2.1
 
   typescript@6.0.3: {}
+
+  undici-types@8.9.0: {}
 
   uri-js@4.4.1:
     dependencies:

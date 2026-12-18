@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Prints the guidance A/B report: `node cli.mjs <arm|history> [options]`, run from anywhere.
+ * Prints the guidance A/B report: `node cli.ts <arm|history> [options]`, run from anywhere.
  */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { analyze } from './analyze.mjs'
-import { render } from './render.mjs'
+import { analyze } from './analyze.ts'
+import { render } from './render.ts'
 
-const USAGE = `usage: node cli.mjs <arm|history> [--json] [--state-dir D] [--no-mistakes-home D] [--review-ab F] [--projects D] [--seed N]`
+const USAGE = `usage: node cli.ts <arm|history> [--json] [--state-dir D] [--no-mistakes-home D] [--review-ab F] [--projects D] [--seed N]`
 
 const OPTIONS = {
   json: { type: 'boolean' },

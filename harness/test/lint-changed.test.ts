@@ -11,7 +11,7 @@
  * TypeScript and Go are stubbed, in their linters' own report shapes: ESLint's `--format json` on
  * stdout, golangci-lint's JSON into the file named by `--output.json.path`. What is under test is
  * the dispatch, not what either tool thinks of a file. C# is not stubbable the same way — its
- * findings come from a Roslyn SARIF log — so lint-changed-dotnet.test.js covers that branch against
+ * findings come from a Roslyn SARIF log — so lint-changed-dotnet.test.ts covers that branch against
  * a real dotnet.
  *
  * `lint-changed` itself is not stubbed, because the verdict over every branch's reports is its own.

@@ -1,7 +1,7 @@
 /**
  * Reads the JSONL logs in the state directory: the arm log and the lint log.
  *
- * @typedef {import('./transcripts.mjs').Source} Source
+ * @typedef {import('./transcripts.ts').Source} Source
  * @typedef {{
  *   ts: number, repo: string, branch: string, head: string, lang: 'ts' | 'go' | 'dotnet',
  *   mode: 'staged' | 'since' | 'files', gate: boolean, blocked: boolean, findings: Record<string, number>,

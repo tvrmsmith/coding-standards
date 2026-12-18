@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import tsParser from '@typescript-eslint/parser'
 import { RuleTester } from 'eslint'
 
-import rule from '../rules/no-comments.js'
+import rule from '../rules/no-comments.ts'
 
 globalThis.describe = describe
 globalThis.it = it

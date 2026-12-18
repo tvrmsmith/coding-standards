@@ -2,7 +2,7 @@
  * Write the editor half of the personal layer into `<repo>/.vscode/settings.json`,
  * preserving whatever is already in that file.
  *
- *   node write-vscode-settings.mjs <repo-root> <package-dir>...
+ *   node write-vscode-settings.ts <repo-root> <package-dir>...
  *
  * The editor points at the **same wrapper the pre-commit hook uses**, through
  * `eslint.options.overrideConfigFile`. That single setting is what makes the editor layer
@@ -47,7 +47,7 @@ import { fileURLToPath } from 'node:url'
 
 const [repoRoot, ...packageDirs] = process.argv.slice(2)
 if (!repoRoot || packageDirs.length === 0) {
-  console.error('usage: write-vscode-settings.mjs <repo-root> <package-dir>...')
+  console.error('usage: write-vscode-settings.ts <repo-root> <package-dir>...')
   process.exit(2)
 }
 

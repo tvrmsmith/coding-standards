@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import tsParser from '@typescript-eslint/parser'
 import { RuleTester } from 'eslint'
 
-import rule from '../rules/combine-assertions-on-same-object.js'
+import rule from '../rules/combine-assertions-on-same-object.ts'
 
 // ESLint's RuleTester picks up `describe`/`it` from the global scope when they are there,
 // which is how each case gets its own line in `node --test` output. Under `node --test`

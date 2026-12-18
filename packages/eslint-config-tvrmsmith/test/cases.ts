@@ -1,4 +1,4 @@
-import { noEmptyWaitForCallback, noOptionalChainInExpect } from '../base.js'
+import { noEmptyWaitForCallback, noOptionalChainInExpect } from '../base.ts'
 
 /**
  * At least one case per enabled rule: a violating sample the rule must fire on, and a

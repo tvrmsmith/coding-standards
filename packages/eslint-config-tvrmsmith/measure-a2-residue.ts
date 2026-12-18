@@ -3,14 +3,14 @@
  * Count the A2 shapes the off-the-shelf jest rules leave uncovered.
  *
  * ```sh
- * node measure-a2-residue.mjs ~/dev/target-monorepo
+ * node measure-a2-residue.ts ~/dev/target-monorepo
  * ```
  *
  * A2 asks that an assertion say what it expected. `expect(pred(x)).toBe(true)` fails with
  * `expected false to be true` and names neither `x` nor the property that broke, so the
  * concept is in scope even though no shipped rule sees it. The question this script answers
  * is which of those shapes occur often enough, in a form syntactic enough, to earn a custom
- * rule. Run `measure.mjs <target> jest/` alongside it for what the preset already reports.
+ * rule. Run `measure.ts <target> jest/` alongside it for what the preset already reports.
  *
  * The buckets are deliberately over-inclusive: a shape landing in one of them is a candidate,
  * not a defect. Reading the samples is the point.
@@ -21,11 +21,11 @@ import { join, resolve } from 'node:path'
 import tsParser from '@typescript-eslint/parser'
 import { ESLint } from 'eslint'
 
-import { testFiles } from './globs.js'
+import { testFiles } from './globs.ts'
 
 const target = process.argv[2]
 if (!target) {
-  console.error('usage: node measure-a2-residue.mjs <target-repo>')
+  console.error('usage: node measure-a2-residue.ts <target-repo>')
   process.exit(2)
 }
 const root = resolve(target)

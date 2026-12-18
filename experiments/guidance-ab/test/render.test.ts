@@ -4,9 +4,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { analyze } from '../analyze.mjs'
-import { render } from '../render.mjs'
-import { armSummaryWorld, buildWorld } from './fixture.js'
+import { analyze } from '../analyze.ts'
+import { render } from '../render.ts'
+import { armSummaryWorld, buildWorld } from './fixture.ts'
 
 /**
  * @param {import('node:test').TestContext} t

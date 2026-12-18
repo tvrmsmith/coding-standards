@@ -10,15 +10,15 @@
  * }} Assign an assign row with the results kept for it, keyed by aspect. `repo` holds the id of the
  *   no-mistakes run the assign reviewed, whatever its name says
  */
-import { tokenCost } from '../pricing.mjs'
-import { readJsonl } from './logs.mjs'
+import { tokenCost } from '../pricing.ts'
+import { readJsonl } from './logs.ts'
 
 /** Pinning is not retroactive, so a pinned aspect keeps a few rows from before it was pinned. */
 const PINNED_SHARE = 0.95
 
 /**
  * @param {string} path
- * @returns {{ assigns: Assign[], pinned: Set<string>, source: import('./transcripts.mjs').Source }}
+ * @returns {{ assigns: Assign[], pinned: Set<string>, source: import('./transcripts.ts').Source }}
  *   `pinned` holds the aspects whose most common arm string covers at least `PINNED_SHARE` of their kept results; results with no assign are dropped
  */
 export function readReviewAb(path) {
@@ -53,8 +53,8 @@ export function readReviewAb(path) {
  * summed over every assign on the branch.
  *
  * @param {{ assigns: Assign[], pinned: Set<string> }} log
- * @param {import('./no-mistakes.mjs').Run[]} runs the branch's runs
- * @param {import('./no-mistakes.mjs').Run | null} firstRun
+ * @param {import('./no-mistakes.ts').Run[]} runs the branch's runs
+ * @param {import('./no-mistakes.ts').Run | null} firstRun
  * @returns {Record<string, AspectReport | null>} an aspect the first assign names but has no result for is null
  */
 export function branchAspects(log, runs, firstRun) {
@@ -106,7 +106,7 @@ const LEADING_TAG = /^\s*(?:(?:critical|important|suggestion|error|warning|info)
  * How many findings each review section tagged, by the bracket that opens the description. A location
  * or a bracket containing `(` is code, not a tag, and a finding without a tag adds nothing.
  *
- * @param {import('./no-mistakes.mjs').Finding[]} findings
+ * @param {import('./no-mistakes.ts').Finding[]} findings
  * @returns {Record<string, number>}
  */
 export function sectionCounts(findings) {

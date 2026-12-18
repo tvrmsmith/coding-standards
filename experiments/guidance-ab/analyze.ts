@@ -9,13 +9,13 @@
  */
 import { createHash } from 'node:crypto'
 import { extname, join, sep } from 'node:path'
-import { tokenCost } from './pricing.mjs'
-import { changedFiles } from './sources/git.mjs'
-import { lintMetrics, readJsonl } from './sources/logs.mjs'
-import { branchAspects, readReviewAb, sectionCounts } from './sources/review-ab.mjs'
-import { readBranches, readRepos } from './sources/no-mistakes.mjs'
-import { readSegments } from './sources/transcripts.mjs'
-import { summarize, verdict } from './summary.mjs'
+import { tokenCost } from './pricing.ts'
+import { changedFiles } from './sources/git.ts'
+import { lintMetrics, readJsonl } from './sources/logs.ts'
+import { branchAspects, readReviewAb, sectionCounts } from './sources/review-ab.ts'
+import { readBranches, readRepos } from './sources/no-mistakes.ts'
+import { readSegments } from './sources/transcripts.ts'
+import { summarize, verdict } from './summary.ts'
 
 /**
  * @typedef {'guidance' | 'review-only'} ArmGroup
@@ -23,8 +23,8 @@ import { summarize, verdict } from './summary.mjs'
  *   `repo` is null when the logged repo has no `owner/name`, so no reviewed branch matches it
  * @typedef {{ ts: number, session_id: string, repo: string, branch: string, arm: ArmGroup | 'unassigned' }} ArmRow
  * @typedef {{
- *   repo: string, rows: import('./sources/no-mistakes.mjs').Repo[], branch: string,
- *   runs: import('./sources/no-mistakes.mjs').Run[],
+ *   repo: string, rows: import('./sources/no-mistakes.ts').Repo[], branch: string,
+ *   runs: import('./sources/no-mistakes.ts').Run[],
  * }} RepoBranch a branch merged across the no-mistakes repo rows that share its `owner/name` key, its
  *   runs oldest first; a sandbox row is never merged, so it stays a branch of its own
  */
@@ -50,7 +50,7 @@ const HISTORY_CAVEAT =
  * The rule that turns an arm report into a verdict, fixed before the arms have data so the result
  * cannot choose it. Null until it is set, which leaves every verdict `not-set`.
  *
- * @type {import('./summary.mjs').Rule | null}
+ * @type {import('./summary.ts').Rule | null}
  */
 export const DECISION_RULE = null
 
@@ -61,7 +61,7 @@ export const DECISION_RULE = null
  *   mode: 'history' | 'arm',
  *   paths: { stateDir: string, noMistakesHome: string, reviewAb: string, projectsDir: string },
  *   seed?: number,
- *   rule?: import('./summary.mjs').Rule | null,
+ *   rule?: import('./summary.ts').Rule | null,
  * }} options
  * @throws {Error} naming the path when state.sqlite is missing, or arms.jsonl is in arm mode
  */
@@ -135,7 +135,7 @@ export function analyze({ mode, paths, seed = 1, rule = DECISION_RULE }) {
 /**
  * Merges the branches of no-mistakes repo rows that share an `owner/name` key, so one unit appears once.
  *
- * @param {import('./sources/no-mistakes.mjs').Branch[]} rowBranches one per repo row and branch
+ * @param {import('./sources/no-mistakes.ts').Branch[]} rowBranches one per repo row and branch
  * @returns {RepoBranch[]}
  */
 function mergeRepoRows(rowBranches) {
@@ -156,7 +156,7 @@ function mergeRepoRows(rowBranches) {
   return [...merged.values()]
 }
 
-/** @param {import('./sources/no-mistakes.mjs').Repo} row */
+/** @param {import('./sources/no-mistakes.ts').Repo} row */
 function isSandbox(row) {
   return row.workingPath.split(sep).some((segment) => SANDBOX_SEGMENT.test(segment))
 }
@@ -232,7 +232,7 @@ function unitKey(repo, branch) {
  *
  * @param {string} noMistakesHome
  * @param {RepoBranch} branch
- * @param {import('./sources/no-mistakes.mjs').Run | null} firstRun null when no run has a review round 1
+ * @param {import('./sources/no-mistakes.ts').Run | null} firstRun null when no run has a review round 1
  * @param {string | null} group null when no transcript sits on the branch, or in history mode no first run
  * @param {{ arm: boolean, hookStart: number, began: number }} cut `arm` is true in arm mode, `hookStart` is
  *   when the arm hook began logging, and `began` the earlier of the first run and the earliest transcript segment
@@ -255,7 +255,7 @@ function exclusion(noMistakesHome, branch, firstRun, group, { arm, hookStart, be
  * checkout holds both, or null when none does.
  *
  * @param {string} noMistakesHome
- * @param {import('./sources/no-mistakes.mjs').Repo[]} rows
+ * @param {import('./sources/no-mistakes.ts').Repo[]} rows
  * @param {string} head
  */
 function branchChanges(noMistakesHome, rows, head) {
@@ -280,8 +280,8 @@ function isCode(path) {
 
 /**
  * @param {RepoBranch} branch
- * @param {import('./sources/no-mistakes.mjs').Run} firstRun
- * @param {import('./sources/transcripts.mjs').Segment[]} segments those on the branch
+ * @param {import('./sources/no-mistakes.ts').Run} firstRun
+ * @param {import('./sources/transcripts.ts').Segment[]} segments those on the branch
  */
 function metrics(branch, firstRun, segments) {
   const review = countBySeverity(stepRound(firstRun, 'review', 1)?.findings ?? [])
@@ -311,8 +311,8 @@ function metrics(branch, firstRun, segments) {
  * known repo. A session's pr-link covers all its segments, so it ranks below what the segment's own cwd
  * says. Several no-mistakes repo rows can share one key, so the rules compare keys, not rows.
  *
- * @param {import('./sources/transcripts.mjs').Segment} segment
- * @param {import('./sources/no-mistakes.mjs').Repo[]} repos
+ * @param {import('./sources/transcripts.ts').Segment} segment
+ * @param {import('./sources/no-mistakes.ts').Repo[]} repos
  * @param {ArmRow[]} armRows empty outside arm mode
  * @returns {string | null} normalized `owner/name`
  */
@@ -329,7 +329,7 @@ function repoOf(segment, repos, armRows) {
 }
 
 /**
- * @param {import('./sources/no-mistakes.mjs').Run} run
+ * @param {import('./sources/no-mistakes.ts').Run} run
  * @param {string} step
  * @param {number} round
  */
@@ -340,7 +340,7 @@ function stepRound(run, step, round) {
 /**
  * The size class of the change the first review round saw, or null when no review call recorded it.
  *
- * @param {import('./sources/no-mistakes.mjs').Run} firstRun
+ * @param {import('./sources/no-mistakes.ts').Run} firstRun
  */
 function stratum(firstRun) {
   const lines = firstRun.invocations.find(
@@ -354,12 +354,12 @@ function stratum(firstRun) {
 /**
  * Token totals and their cost in input-token equivalents, or null when no invocation recorded any.
  *
- * @param {import('./sources/no-mistakes.mjs').Invocation[]} invocations
+ * @param {import('./sources/no-mistakes.ts').Invocation[]} invocations
  */
 function pipelineTokens(invocations) {
   const recorded = invocations.filter((i) => [i.input, i.cacheWrite, i.cacheRead, i.output].some((n) => n != null))
   if (!recorded.length) return null
-  const sum = (/** @type {(i: import('./sources/no-mistakes.mjs').Invocation) => number | null} */ pick) =>
+  const sum = (/** @type {(i: import('./sources/no-mistakes.ts').Invocation) => number | null} */ pick) =>
     recorded.reduce((total, i) => total + (pick(i) ?? 0), 0)
   const input = sum((i) => i.input)
   const cacheWrite = sum((i) => i.cacheWrite)
@@ -372,8 +372,8 @@ function pipelineTokens(invocations) {
  * Seconds from the first transcript line to the last step completion, less the time runs sat parked
  * waiting on a human, or null when no step recorded a completion or no transcript exists.
  *
- * @param {import('./sources/no-mistakes.mjs').Run[]} runs
- * @param {import('./sources/transcripts.mjs').Segment[]} segments
+ * @param {import('./sources/no-mistakes.ts').Run[]} runs
+ * @param {import('./sources/transcripts.ts').Segment[]} segments
  */
 function wallSeconds(runs, segments) {
   const completions = runs.map((run) => run.completedAt).filter((at) => at != null)
@@ -385,10 +385,10 @@ function wallSeconds(runs, segments) {
 /**
  * Token totals and their cost over the segments, priced like the pipeline tokens.
  *
- * @param {import('./sources/transcripts.mjs').Segment[]} segments
+ * @param {import('./sources/transcripts.ts').Segment[]} segments
  */
 function implTokens(segments) {
-  const sum = (/** @type {keyof import('./sources/transcripts.mjs').Usage} */ key) =>
+  const sum = (/** @type {keyof import('./sources/transcripts.ts').Usage} */ key) =>
     segments.reduce((total, segment) => total + segment.usage[key], 0)
   return tokenTotals(sum('input'), sum('cacheWrite'), sum('cacheRead'), sum('output'))
 }
@@ -398,7 +398,7 @@ function tokenTotals(/** @type {number} */ input, /** @type {number} */ cacheWri
   return { input, cacheWrite, cacheRead, output, cost: tokenCost(input, cacheWrite, cacheRead, output) }
 }
 
-/** @param {import('./sources/no-mistakes.mjs').Finding[]} findings */
+/** @param {import('./sources/no-mistakes.ts').Finding[]} findings */
 function countBySeverity(findings) {
   const count = (/** @type {string} */ severity) => findings.filter((f) => f.severity === severity).length
   return { error: count('error'), warning: count('warning'), info: count('info') }
@@ -407,10 +407,10 @@ function countBySeverity(findings) {
 /**
  * Every distinct finding across the rounds, each kept at the highest severity any round gave it.
  *
- * @param {import('./sources/no-mistakes.mjs').Round[]} rounds
+ * @param {import('./sources/no-mistakes.ts').Round[]} rounds
  */
 function uniqueFindings(rounds) {
-  /** @type {Map<string, import('./sources/no-mistakes.mjs').Finding>} */
+  /** @type {Map<string, import('./sources/no-mistakes.ts').Finding>} */
   const unique = new Map()
   for (const finding of rounds.flatMap((round) => round.findings)) {
     const identity = GENERIC_ID.test(finding.id) ? `${finding.file}\0${finding.description}` : finding.id

@@ -1,7 +1,7 @@
 /**
  * The C# branch end to end: a staged C# warning on a changed line blocks the commit.
  *
- * errorlog-props.test.js drives errorlog.props by setting CustomAfterMicrosoftCommonTargets and
+ * errorlog-props.test.ts drives errorlog.props by setting CustomAfterMicrosoftCommonTargets and
  * TvrmsmithSarifPrefix by hand, so it says nothing about whether the script passes those. That
  * wiring is the whole .NET half: point it at the wrong file, or spell either property
  * differently, and the build writes no report the script can find, so the gate exits 1 or 0 and

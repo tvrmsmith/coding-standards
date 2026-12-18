@@ -1,7 +1,7 @@
-import combineAssertionsOnSameObject from './rules/combine-assertions-on-same-object.js'
-import noQuantifierAssertion from './rules/no-quantifier-assertion.js'
-import commentBlockLength from './rules/comment-block-length.js'
-import noComments from './rules/no-comments.js'
+import combineAssertionsOnSameObject from './rules/combine-assertions-on-same-object.ts'
+import noQuantifierAssertion from './rules/no-quantifier-assertion.ts'
+import commentBlockLength from './rules/comment-block-length.ts'
+import noComments from './rules/no-comments.ts'
 
 /**
  * The custom half of the tvrmsmith lint layer: the guidelines with no off-the-shelf rule
@@ -10,7 +10,7 @@ import noComments from './rules/no-comments.js'
  * Four rules. `combine-assertions-on-same-object` is guideline A1, the one guideline with no
  * off-the-shelf rule in either language. `no-quantifier-assertion` is the A2 residue: the
  * shape left over after the off-the-shelf A2 layer, measured rather than guessed at
- * (`eslint-config-tvrmsmith/measure-a2-residue.mjs`). `comment-block-length` is the Comments
+ * (`eslint-config-tvrmsmith/measure-a2-residue.ts`). `comment-block-length` is the Comments
  * guideline, which neither ecosystem covers: every off-the-shelf length rule measures a
  * physical line rather than a comment. `no-comments` is the same guideline's stricter half: code
  * documents itself, so every comment but a doc comment, a tool directive or a generated file's is

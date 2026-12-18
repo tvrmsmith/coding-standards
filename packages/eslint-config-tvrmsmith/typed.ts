@@ -2,7 +2,7 @@ import tseslint from '@typescript-eslint/eslint-plugin'
 import jest from 'eslint-plugin-jest'
 import sonarjs from 'eslint-plugin-sonarjs'
 
-import { sourceFiles, testFiles } from './globs.js'
+import { sourceFiles, testFiles } from './globs.ts'
 
 /**
  * The type-aware layer. **Not** part of the default export, and that is the whole point of

@@ -12,7 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const harness = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'))
-const script = join(harness, 'write-vscode-settings.mjs')
+const script = join(harness, 'write-vscode-settings.ts')
 const layer = join(harness, 'eslint-layer.js')
 
 /** @param {string | null} existing raw contents of a pre-existing settings.json */

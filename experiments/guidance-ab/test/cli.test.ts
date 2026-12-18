@@ -1,5 +1,5 @@
 /**
- * The `cli.mjs` command: its modes, option defaults, output formats and exit codes, run as a child
+ * The `cli.ts` command: its modes, option defaults, output formats and exit codes, run as a child
  * process the way a user runs it.
  */
 import { spawnSync } from 'node:child_process'
@@ -9,9 +9,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_WORLD_UPSTREAM, armSummaryWorld, buildWorld } from './fixture.js'
+import { ARM_WORLD_UPSTREAM, armSummaryWorld, buildWorld } from './fixture.ts'
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'cli.mjs')
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'cli.ts')
 
 /**
  * @param {string[]} args

@@ -7,18 +7,27 @@
   "license": "MIT",
   "packageManager": "pnpm@9.15.9",
   "exports": {
-    ".": "./index.js",
+    ".": "./index.ts",
     "./package.json": "./package.json"
   },
-  "files": ["index.js", "rules", "docs", "README.md"],
+  "files": [
+    "index.ts",
+    "rules",
+    "docs",
+    "README.md"
+  ],
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "tsc -p . && node --test test/*.test.ts",
+    "typecheck": "tsc -p ."
   },
   "peerDependencies": {
     "eslint": ">=8.57.0"
   },
   "devDependencies": {
+    "@types/estree": "^1.0.11",
+    "@types/node": "^26.6.12",
     "@typescript-eslint/parser": "^8.76.0",
-    "eslint": "^10.17.0"
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3"
   }
 }

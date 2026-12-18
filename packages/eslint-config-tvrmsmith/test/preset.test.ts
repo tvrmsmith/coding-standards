@@ -6,11 +6,11 @@ import test, { describe } from 'node:test'
 import tsParser from '@typescript-eslint/parser'
 import { ESLint } from 'eslint'
 
-import base from '../base.js'
-import preset from '../index.js'
-import react from '../react.js'
-import typed, { typedBase } from '../typed.js'
-import { cases, preambles } from './cases.js'
+import base from '../base.ts'
+import preset from '../index.ts'
+import react from '../react.ts'
+import typed, { typedBase } from '../typed.ts'
+import { cases, preambles } from './cases.ts'
 
 const fixturePackage = join(dirname(fileURLToPath(import.meta.url)), 'fixture-package')
 

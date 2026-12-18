@@ -146,7 +146,7 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # repo sets `tvrmsmith_domain_assembly_pattern` in its own global config, never a per-type
 # allowlist. See dotnet/README.md.
 
-# --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
+# --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.ts) ---
 #
 # The 262 CA rules the .NET SDK ships *quiet*, minus 25 exclusions.
 # Quiet means the build shows nothing without this file: 125 of them are disabled

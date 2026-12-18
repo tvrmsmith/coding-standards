@@ -1,8 +1,8 @@
 /**
  * Reduces the per-branch measurements to the per-group statistics the report prints.
  */
-import { formatEstimate } from './format.mjs'
-import { bootstrapCi, bootstrapDiffCi, mean, median, shareNonzero } from './stats.mjs'
+import { formatEstimate } from './format.ts'
+import { bootstrapCi, bootstrapDiffCi, mean, median, shareNonzero } from './stats.ts'
 
 /**
  * @typedef {{ lo: number, hi: number } | null} Interval

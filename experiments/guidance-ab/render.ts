@@ -1,7 +1,7 @@
 /**
  * Renders the guidance A/B report as plain text for a terminal.
  */
-import { formatEstimate, formatNumber } from './format.mjs'
+import { formatEstimate, formatNumber } from './format.ts'
 
 /**
  * @param {Record<string, any>} report an `analyze` report
@@ -91,7 +91,7 @@ function excludedLines(excluded, groups) {
 /**
  * One line per input: `not found`, or how many rows it yielded and how many it skipped.
  *
- * @param {Record<string, import('./sources/transcripts.mjs').Source>} sources
+ * @param {Record<string, import('./sources/transcripts.ts').Source>} sources
  */
 function sourceLines(sources) {
   return Object.entries(sources).map(([name, { present, rows, skipped }]) => {

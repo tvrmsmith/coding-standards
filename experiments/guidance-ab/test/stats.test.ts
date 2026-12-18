@@ -6,7 +6,7 @@
  */
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bootstrapCi, bootstrapDiffCi, mean, median, shareNonzero } from '../stats.mjs'
+import { bootstrapCi, bootstrapDiffCi, mean, median, shareNonzero } from '../stats.ts'
 
 describe('median', () => {
   test('is null for no values', () => {

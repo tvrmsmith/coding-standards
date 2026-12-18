@@ -141,7 +141,7 @@ unit_node() {
     --test-reporter=spec --test-reporter-destination=stdout \
     --test-reporter=junit --test-reporter-destination="$out/junit.xml" \
     --test-reporter=lcov --test-reporter-destination="$out/lcov.info" \
-    test/*.test.js
+    test/*.test.ts
 }
 
 unit=${1:?usage: no-mistakes-unit.sh root|go|dotnet|node|select ...}

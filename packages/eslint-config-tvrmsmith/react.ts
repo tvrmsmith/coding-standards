@@ -6,7 +6,7 @@ import noEffect from 'eslint-plugin-react-you-might-not-need-an-effect'
 import sonarjs from 'eslint-plugin-sonarjs'
 import testingLibrary from 'eslint-plugin-testing-library'
 
-import { e2eFiles, sourceFiles, testFiles } from './globs.js'
+import { e2eFiles, sourceFiles, testFiles } from './globs.ts'
 
 /**
  * React/RTL slice. A non-React package should not load this — spread `base` alone there.

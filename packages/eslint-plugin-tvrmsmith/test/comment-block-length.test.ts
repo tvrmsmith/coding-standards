@@ -3,9 +3,9 @@ import { describe, it } from 'node:test'
 import tsParser from '@typescript-eslint/parser'
 import { RuleTester } from 'eslint'
 
-import rule from '../rules/comment-block-length.js'
+import rule from '../rules/comment-block-length.ts'
 
-// See the note in combine-assertions-on-same-object.test.js: RuleTester takes `describe`/`it`
+// See the note in combine-assertions-on-same-object.test.ts: RuleTester takes `describe`/`it`
 // from the global scope, and under `node --test` they are module exports rather than globals.
 globalThis.describe = describe
 globalThis.it = it

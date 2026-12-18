@@ -4,7 +4,7 @@ import regexp from 'eslint-plugin-regexp'
 import sonarjs from 'eslint-plugin-sonarjs'
 import tvrmsmith from 'eslint-plugin-tvrmsmith'
 
-import { sourceFiles, testFiles } from './globs.js'
+import { sourceFiles, testFiles } from './globs.ts'
 
 /**
  * A4 — the `?.` half. `expect(user?.name).toBe('x')` passes `undefined` into the
@@ -161,7 +161,7 @@ export function createBase({ extraRestrictedSyntax = [] } = {}) {
         // A2's residue: the one high-frequency shape the jest rules below cannot see.
         // `expect(users.every(isActive)).toBe(true)` reduces the collection to a bit
         // before the matcher runs, so the failure names neither the element nor its
-        // value. Measured, not guessed, by `measure-a2-residue.mjs`: it is the most
+        // value. Measured, not guessed, by `measure-a2-residue.ts`: it is the most
         // frequent uncovered A2 shape at the adoption target, in a repo where
         // `prefer-to-contain` reports nothing at all.
         //

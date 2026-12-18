@@ -1,10 +1,10 @@
-import base, { assertionIntentSettings, createBase, noOptionalChainInExpect } from './base.js'
-import react from './react.js'
-import typed, { typedBase, typedReact } from './typed.js'
+import base, { assertionIntentSettings, createBase, noOptionalChainInExpect } from './base.ts'
+import react from './react.ts'
+import typed, { typedBase, typedReact } from './typed.ts'
 
 export { assertionIntentSettings, base, createBase, noOptionalChainInExpect, react }
 export { typed, typedBase, typedReact }
-export { sourceFiles, testFiles } from './globs.js'
+export { sourceFiles, testFiles } from './globs.ts'
 
 /**
  * Everything that runs without type information. Spread this **after** a package's own

@@ -23,7 +23,7 @@ import { join, resolve } from 'node:path'
 
 import tsParser from '@typescript-eslint/parser'
 import { ESLint } from 'eslint'
-import preset from './index.js'
+import preset from './index.ts'
 
 const [target, prefix = ''] = process.argv.slice(2)
 if (!target) {

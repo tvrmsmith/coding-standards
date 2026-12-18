@@ -10,23 +10,23 @@
 import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { analyze } from '../analyze.mjs'
-import { armSummaryWorld, buildWorld } from './fixture.js'
+import { analyze } from '../analyze.ts'
+import { armSummaryWorld, buildWorld } from './fixture.ts'
 
 const LOADS_STANDARDS = ['coding-standards:coding-standards']
 
 /**
- * @param {Partial<import('./fixture.js').Repo>} [repo] overrides for the widgets repo
- * @param {{ sessions?: import('./fixture.js').Session[] }} [rest]
- * @returns {import('./fixture.js').World}
+ * @param {Partial<import('./fixture.ts').Repo>} [repo] overrides for the widgets repo
+ * @param {{ sessions?: import('./fixture.ts').Session[] }} [rest]
+ * @returns {import('./fixture.ts').World}
  */
 function widgets(repo = {}, { sessions = [widgetsSession()] } = {}) {
   return { repos: [widgetsRepo(repo)], sessions }
 }
 
 /**
- * @param {Partial<import('./fixture.js').Repo>} [overrides]
- * @returns {import('./fixture.js').Repo}
+ * @param {Partial<import('./fixture.ts').Repo>} [overrides]
+ * @returns {import('./fixture.ts').Repo}
  */
 function widgetsRepo(overrides = {}) {
   return {
@@ -39,7 +39,7 @@ function widgetsRepo(overrides = {}) {
   }
 }
 
-/** @param {Partial<import('./fixture.js').Session>} [overrides] */
+/** @param {Partial<import('./fixture.ts').Session>} [overrides] */
 function widgetsSession(overrides = {}) {
   return { id: 's1', cwd: 'checkouts/widgets', branch: 'feat-a', skills: LOADS_STANDARDS, ...overrides }
 }
@@ -49,8 +49,8 @@ function widgetsSession(overrides = {}) {
  *
  * @param {string} id
  * @param {number} createdAt
- * @param {...import('./fixture.js').Round} rounds
- * @returns {import('./fixture.js').Run}
+ * @param {...import('./fixture.ts').Round} rounds
+ * @returns {import('./fixture.ts').Run}
  */
 function reviewedRun(id, createdAt, ...rounds) {
   return { id, branch: 'feat-a', createdAt, version: '1.2.3', steps: { review: rounds } }
@@ -58,7 +58,7 @@ function reviewedRun(id, createdAt, ...rounds) {
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {import('./fixture.js').World} world
+ * @param {import('./fixture.ts').World} world
  */
 function history(t, world) {
   return analyze({ mode: 'history', paths: buildWorld(t, world) })
@@ -164,7 +164,7 @@ test('the first run is the earliest run with a review round 1', (t) => {
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {import('./fixture.js').Round[]} [lint] the first run's lint rounds, or no lint step
+ * @param {import('./fixture.ts').Round[]} [lint] the first run's lint rounds, or no lint step
  */
 function lintFirstRun(t, lint) {
   const run = reviewedRun('run1', 1000, [])
@@ -222,7 +222,7 @@ test('pipeline tokens are null when every invocation lacks token counts', (t) =>
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {import('./fixture.js').Invocation[]} invocations the first run's invocations
+ * @param {import('./fixture.ts').Invocation[]} invocations the first run's invocations
  */
 function stratum(t, invocations) {
   const run = { ...reviewedRun('run1', 1000, []), invocations }
@@ -349,9 +349,9 @@ const FIRST_RUN_AT = 1790000000
 /**
  * The shared world of the transcript cases: `feat-a` with one run and a session on its checkout.
  *
- * @param {Partial<import('./fixture.js').Session>} session
- * @param {Partial<import('./fixture.js').Repo>} [repo]
- * @returns {import('./fixture.js').World}
+ * @param {Partial<import('./fixture.ts').Session>} session
+ * @param {Partial<import('./fixture.ts').Repo>} [repo]
+ * @returns {import('./fixture.ts').World}
  */
 function transcriptWorld(session, repo = {}) {
   const run = reviewedRun('run1', FIRST_RUN_AT, [{ id: 'naming', severity: 'warning' }])
@@ -464,8 +464,8 @@ test('a segment with no pr-link takes the one repo whose name is a path segment 
  * Two no-mistakes repo rows sharing the widgets upstream: r1 at the widgets checkout with no run, and
  * r1b at a second checkout holding the feat-a run.
  *
- * @param {Partial<import('./fixture.js').Session>} session
- * @returns {import('./fixture.js').World}
+ * @param {Partial<import('./fixture.ts').Session>} session
+ * @returns {import('./fixture.ts').World}
  */
 function twinRowsWorld(session) {
   return {
@@ -582,7 +582,7 @@ function armRow(branch, ts, arm, sessionId = `s-${branch.slice(-1)}`) {
 /**
  * @param {string} branch
  * @param {number} [createdAt]
- * @returns {import('./fixture.js').Run}
+ * @returns {import('./fixture.ts').Run}
  */
 function armRun(branch, createdAt = 2000) {
   return { ...reviewedRun(`run-${branch}`, createdAt, []), branch }
@@ -590,8 +590,8 @@ function armRun(branch, createdAt = 2000) {
 
 /**
  * @param {string} branch
- * @param {Partial<import('./fixture.js').Session>} [overrides]
- * @returns {import('./fixture.js').Session}
+ * @param {Partial<import('./fixture.ts').Session>} [overrides]
+ * @returns {import('./fixture.ts').Session}
  */
 function armSession(branch, overrides = {}) {
   const id = `s-${branch.slice(-1)}`
@@ -606,8 +606,8 @@ function armBranches(...names) {
 const ARM_ROWS = [armRow('feat-a', 1000, 'review-only'), armRow('feat-b', 1100, 'guidance')]
 
 /**
- * @param {Partial<import('./fixture.js').World>} [overrides]
- * @returns {import('./fixture.js').World}
+ * @param {Partial<import('./fixture.ts').World>} [overrides]
+ * @returns {import('./fixture.ts').World}
  */
 function armWorld(overrides = {}) {
   return {
@@ -620,7 +620,7 @@ function armWorld(overrides = {}) {
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {import('./fixture.js').World} world
+ * @param {import('./fixture.ts').World} world
  */
 function arm(t, world) {
   return analyze({ mode: 'arm', paths: buildWorld(t, world) })
@@ -866,7 +866,7 @@ const TRACER_REVIEW_AB = [
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {import('./fixture.js').LogRow[]} reviewAb
+ * @param {import('./fixture.ts').LogRow[]} reviewAb
  */
 function reviewAbReport(t, reviewAb) {
   return history(t, { ...widgets({ runs: REVIEW_RUNS }), reviewAb })
