@@ -247,6 +247,29 @@ public class CombineAssertionsOnSameObjectAnalyzerTests
                 .WithArguments("2", "bag"));
 
     /// <summary>
+    /// A call keyed by a variable may be any call at all, and two of them are two calls to
+    /// combine, not two members of one object.
+    /// </summary>
+    [Fact]
+    public Task SilentOnLookupsKeyedByAVariable() =>
+        Verify.Silent(
+            """
+            public class Bag
+            {
+                public string GetValues(string key) => key;
+            }
+
+            public class LookupTests
+            {
+                public void Values(Bag bag, string a, string b)
+                {
+                    bag.GetValues(a).Should().Be("1");
+                    bag.GetValues(b).Should().Be("2");
+                }
+            }
+            """);
+
+    /// <summary>
     /// <c>HttpHeaders</c> has no indexer, so a header can only be read through a lookup, and a
     /// parameterless call projecting each looked-up value still differs by the key below it.
     /// </summary>
