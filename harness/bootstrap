@@ -198,6 +198,7 @@ if [ "$lang" = dotnet ]; then
 step 'Analyzers'
 
 command -v dotnet >/dev/null 2>&1 || die 'no dotnet on PATH'
+command -v go >/dev/null 2>&1 || die 'no go on PATH (the commit hook needs it to lint C# too)'
 
 # The DLLs, the .globalconfig and the props file all live in dotnet/artifacts/local, which is
 # gitignored — it is build output, staged there by the analyzer project's own StageLocalArtifacts
@@ -228,42 +229,20 @@ if dotnet_common_git_dir=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" 
 fi
 [ "$dotnet_key" = "$repo" ] || info "$repo is a worktree of $dotnet_key; registering the repository"
 
-# One path-scoped Import per adopted repo. The trailing slash is not cosmetic: without it
-# StartsWith('/a/b') also matches /a/b-other, and the blast radius of this file is the one thing
-# it exists to control. MSBuildProjectDirectory carries no trailing slash, so a .csproj sitting
-# at the repo root reports exactly $dotnet_key and the prefix test can never match it — hence
-# the second branch rather than dropping the slash.
-import_cond="          Condition=\"\$(MSBuildProjectDirectory.StartsWith('$dotnet_key/')) or '\$(MSBuildProjectDirectory)' == '$dotnet_key'\" />"
-import_line="  <Import Project=\"$local_props\"
-$import_cond"
-
-if [ ! -f "$analyzer_props" ]; then
-  printf '<Project>\n%s\n</Project>\n' "$import_line" >"$analyzer_props"
-  info "created $analyzer_props"
-elif grep -qF "== '$dotnet_key'" "$analyzer_props"; then
-  info "$analyzer_props already scopes $dotnet_key"
-elif grep -qF "StartsWith('$dotnet_key/')" "$analyzer_props"; then
-  # Written by a bootstrap from before the root-project branch existed: rewrite that repo's
-  # condition line in place rather than adding a second Import of the same file.
-  tmp=$(mktemp)
-  awk -v needle="StartsWith('$dotnet_key/')" -v cond="$import_cond" \
-    'index($0, needle) { print cond; next } { print }' "$analyzer_props" >"$tmp" \
-    && mv "$tmp" "$analyzer_props"
-  info "widened $dotnet_key's condition in $analyzer_props to cover a project at the repo root"
-else
-  # Insert before the closing tag rather than appending, so repeated runs against different
-  # repos accumulate instead of producing a file with two roots.
-  #
-  # The Import spans two lines and awk -v cannot carry a newline in a variable, so the pair is
-  # passed as two variables and printed as two records.
-  tmp=$(mktemp)
-  awk -v head="  <Import Project=\"$local_props\"" -v cond="$import_cond" \
-    '/<\/Project>/ && !done { print head; print cond; done = 1 } { print }' \
-    "$analyzer_props" >"$tmp" \
-    && mv "$tmp" "$analyzer_props" \
-    || die "could not add $dotnet_key to $analyzer_props"
-  info "added $dotnet_key to $analyzer_props"
-fi
+# One path-scoped Import per adopted repo. The edit is made in Go, beside the reader the hook
+# asks: it decides on the parsed file rather than its text, and escapes the path for both XML and
+# MSBuild, so a checkout under R&D or it's neither breaks every build on the machine nor silently
+# never matches.
+scoped=$(cd "$hub" && go run ./lint/cmd/lint-changed scope-props \
+  --registry-key "$dotnet_key" --registry "$analyzer_props" --import "$local_props") \
+  || die "could not scope $dotnet_key in $analyzer_props"
+case "$scoped" in
+  created) info "created $analyzer_props" ;;
+  scoped)  info "$analyzer_props already scopes $dotnet_key" ;;
+  widened) info "rewrote $dotnet_key's condition in $analyzer_props" ;;
+  added)   info "added $dotnet_key to $analyzer_props" ;;
+  *)       die "lint-changed scope-props answered '$scoped'" ;;
+esac
 
 # ---------------------------------------------------------------------------------------
 step 'Environment'

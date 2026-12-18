@@ -1058,7 +1058,7 @@ describe('the C# branch in a repository wired for .NET', () => {
       commitAll(f.repo)
       writeFileSync(join(f.repo, 'Program.cs'), 'class Program { void M() { } }\n')
       git(f.repo, 'add', 'Program.cs')
-      // A raw ampersand, the write bootstrap makes for a path holding one.
+      // A raw ampersand, the write an older bootstrap made for a path holding one.
       writeFileSync(props, `<Project>\n  <Import Project="x" Condition="$(MSBuildProjectDirectory.StartsWith('${realpathSync(f.repo)}/R&D/'))" />\n</Project>\n`)
 
       const { status, stdout, stderr } = capture(f.repo, ['--only', 'dotnet', '--staged'], {

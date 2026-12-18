@@ -72,14 +72,52 @@ func goRegistryNames(registry, key string) bool {
 // or on another element scopes nothing, an entity-encoded one still does, and
 // a file MSBuild cannot load is broken rather than silently unwired.
 func propsScopes(data []byte, key, path string) (bool, error) {
-	want := "$(MSBuildProjectDirectory.StartsWith('" + key + "/'))"
-	decoder := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
-	depth, rooted, found := 0, false, false
+	doc, err := parseProps(data, path)
+	if err != nil {
+		return false, err
+	}
+	for _, imp := range doc.imports {
+		if mentionsKey(imp.condition, key) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// span is a byte range of a props file, its byte order mark excluded.
+type span struct{ start, end int64 }
+
+// propsImport is one Import element: where its start tag sits, and its
+// unprefixed Condition attribute decoded, empty when it has none.
+type propsImport struct {
+	tag       span
+	condition string
+}
+
+// propsDoc is what reading and editing a props file both need: its Imports
+// at any depth, and where the root element's end tag sits, so an edit can
+// splice bytes without reserialising, and so without touching anything else
+// in it.
+type propsDoc struct {
+	body    []byte
+	bom     bool
+	imports []propsImport
+	rootEnd span
+}
+
+const utf8BOM = "\xef\xbb\xbf"
+
+func parseProps(data []byte, path string) (propsDoc, error) {
+	body := bytes.TrimPrefix(data, []byte(utf8BOM))
+	doc := propsDoc{body: body, bom: len(body) != len(data)}
+	decoder := xml.NewDecoder(bytes.NewReader(body))
+	depth, rooted := 0, false
 	for {
+		before := decoder.InputOffset()
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
 			if rooted {
-				return found, nil
+				return doc, nil
 			}
 			err = errors.New("no root element")
 		}
@@ -87,19 +125,32 @@ func propsScopes(data []byte, key, path string) (bool, error) {
 			err = outsideRoot(token, rooted)
 		}
 		if err != nil {
-			return false, fmt.Errorf("%s is not well-formed XML, so MSBuild cannot load it either: %w", path, err)
+			return propsDoc{}, fmt.Errorf("%s is not well-formed XML, so MSBuild cannot load it either: %w", path, err)
 		}
+		at := span{before, decoder.InputOffset()}
 		switch token := token.(type) {
 		case xml.StartElement:
 			depth++
 			rooted = true
-			if token.Name.Local == "Import" && importScopes(token, want) {
-				found = true
+			if token.Name.Local == "Import" {
+				doc.imports = append(doc.imports, propsImport{tag: at, condition: condition(token)})
 			}
 		case xml.EndElement:
 			depth--
+			if depth == 0 {
+				doc.rootEnd = at
+			}
 		}
 	}
+}
+
+func condition(start xml.StartElement) string {
+	for _, attr := range start.Attr {
+		if attr.Name.Space == "" && attr.Name.Local == "Condition" {
+			return attr.Value
+		}
+	}
+	return ""
 }
 
 // outsideRoot rejects what encoding/xml lets through at the top level and an
@@ -117,13 +168,4 @@ func outsideRoot(token xml.Token, rooted bool) error {
 		}
 	}
 	return nil
-}
-
-func importScopes(start xml.StartElement, want string) bool {
-	for _, attr := range start.Attr {
-		if attr.Name.Space == "" && attr.Name.Local == "Condition" && strings.Contains(attr.Value, want) {
-			return true
-		}
-	}
-	return false
 }
