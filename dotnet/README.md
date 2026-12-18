@@ -518,6 +518,12 @@ never match it. The path must be the **resolved** one — MSBuild normalises
 `MSBuildProjectDirectory` but does not resolve symlinks, so a prefix reached through one never
 matches, and neither does the equality branch.
 
+Bootstrap writes each path escaped twice: for MSBuild first (`%27` for `'`, `%25` for `%`, `%24`
+for `$`, and likewise `@ ; ? *`), since a raw `'` ends the condition's string and MSBuild unescapes
+`%XX` and expands `$(…)` before comparing, then for the XML attribute (`&amp;` for `&`). That is
+what lets a checkout under `R&D` or `it's` work rather than break every build on the machine.
+It edits the file by parsing it, so a hand-edited entry is found and the rest left as it was.
+
 Nothing is committed to the target repo. The `StartsWith` condition scopes the blast radius; the
 env var is global, but the props file is a no-op outside that path — verified against an
 unrelated C# repo, where the `Analyzer` item group holds only the SDK's own implicit analyzers

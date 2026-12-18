@@ -7,8 +7,10 @@
 // files a run covers, which the dispatcher hands to each language branch, an
 // owners form groups a branch's files by the build unit that lints them, and a
 // registry-key form prints the path the branches look adoption up under. An
-// adopted form tells a branch whether its language is wired up at all, and a
-// log-run form appends one line per language branch that ran to the run log.
+// adopted form tells a branch whether its language is wired up at all, a
+// log-run form appends one line per language branch that ran to the run log,
+// and a scope-props form, bootstrap's rather than the hook's, adds a
+// repository to the .NET props file the adopted form reads.
 //
 // argv is parsed by hand rather than through the flag package, for the
 // reason gate/internal/scope gives: flag exits 2 on a usage mistake and lets
@@ -23,7 +25,7 @@ import (
 	"github.com/tvrmsmith/coding-standards/lint/internal/lintfind"
 )
 
-// Kind is which of lint-changed's nine forms argv named.
+// Kind is which of lint-changed's ten forms argv named.
 type Kind int
 
 const (
@@ -52,6 +54,8 @@ const (
 	KindAdopted
 	// KindLogRun appends one run-log line per language branch that ran.
 	KindLogRun
+	// KindScopeProps makes the .NET props file scope a repository.
+	KindScopeProps
 )
 
 // ScopeMode is which base a filter run scopes its findings against.
@@ -84,6 +88,7 @@ type Command struct {
 	Owners       OwnersArgs
 	Adopted      AdoptedArgs
 	LogRun       LogRunArgs
+	ScopeProps   ScopePropsArgs
 }
 
 // Report is one report path and the parser that reads it, paired at parse
@@ -135,6 +140,16 @@ type AdoptedArgs struct {
 	Registry string
 }
 
+// ScopePropsArgs is argv for the scope-props form.
+type ScopePropsArgs struct {
+	// Key is the repository the Import is scoped to, as registry-key prints it.
+	Key string
+	// Registry is the .NET props file to create or edit.
+	Registry string
+	// Import is the analyzer props file the Import loads.
+	Import string
+}
+
 // LogRunArgs is argv for the log-run form.
 type LogRunArgs struct {
 	// Mode is "staged", "since" or "files": the scope the run covered.
@@ -167,12 +182,13 @@ const usage = `usage: lint-changed [--staged | --since <ref> | --files <path> ..
        lint-changed owners --language <lang> [--files <path> ...]
        lint-changed adopted --language (go | csharp) --registry-key <path> --registry <file>
        lint-changed registry-key
-       lint-changed log-run --mode (staged | since | files) --status <int> --kept <file> --lang (ts | go | dotnet) [--lang ...]`
+       lint-changed log-run --mode (staged | since | files) --status <int> --kept <file> --lang (ts | go | dotnet) [--lang ...]
+       lint-changed scope-props --registry-key <path> --registry <file> --import <file>`
 
 // Parse reads argv without the program name. "waive", "waivers", "spend",
-// "changed-paths", "owners", "adopted", "registry-key" and "log-run" as the
-// first argument select those eight forms; anything else, including no arguments at
-// all, is read as the filter form.
+// "changed-paths", "owners", "adopted", "registry-key", "log-run" and
+// "scope-props" as the first argument select those nine forms; anything else,
+// including no arguments at all, is read as the filter form.
 func Parse(args []string) (Command, error) {
 	if len(args) > 0 && args[0] == "waive" {
 		wa, err := parseWaive(args[1:])
@@ -227,6 +243,13 @@ func Parse(args []string) (Command, error) {
 			return Command{}, err
 		}
 		return Command{Kind: KindLogRun, LogRun: la}, nil
+	}
+	if len(args) > 0 && args[0] == "scope-props" {
+		sa, err := parseScopeProps(args[1:])
+		if err != nil {
+			return Command{}, err
+		}
+		return Command{Kind: KindScopeProps, ScopeProps: sa}, nil
 	}
 	fa, err := parseFilter(args)
 	if err != nil {
@@ -561,6 +584,44 @@ func parseLogRun(args []string) (LogRunArgs, error) {
 		return LogRunArgs{}, &UsageError{Problem: "log-run: at least one --lang is required"}
 	}
 	return la, nil
+}
+
+func parseScopeProps(args []string) (ScopePropsArgs, error) {
+	var sa ScopePropsArgs
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--registry-key":
+			v, next, err := flagValue(args, i, "--registry-key")
+			if err != nil {
+				return ScopePropsArgs{}, err
+			}
+			sa.Key, i = v, next
+		case "--registry":
+			v, next, err := flagValue(args, i, "--registry")
+			if err != nil {
+				return ScopePropsArgs{}, err
+			}
+			sa.Registry, i = v, next
+		case "--import":
+			v, next, err := flagValue(args, i, "--import")
+			if err != nil {
+				return ScopePropsArgs{}, err
+			}
+			sa.Import, i = v, next
+		default:
+			return ScopePropsArgs{}, &UsageError{Problem: "scope-props: unknown argument '" + args[i] + "'"}
+		}
+	}
+	if sa.Key == "" {
+		return ScopePropsArgs{}, &UsageError{Problem: "scope-props: --registry-key is required"}
+	}
+	if sa.Registry == "" {
+		return ScopePropsArgs{}, &UsageError{Problem: "scope-props: --registry is required"}
+	}
+	if sa.Import == "" {
+		return ScopePropsArgs{}, &UsageError{Problem: "scope-props: --import is required"}
+	}
+	return sa, nil
 }
 
 func parseSpend(args []string) (SpendArgs, error) {

@@ -115,9 +115,9 @@ func TestPropsPathHoldingAQuote(t *testing.T) {
 	}
 }
 
-// A path holding an ampersand leaves bootstrap's raw write as a file no XML
-// reader loads, MSBuild included. grep still found the key in it, so the repo
-// read as adopted while every build importing the props failed.
+// A path holding an ampersand leaves an older bootstrap's raw write as a file
+// no XML reader loads, MSBuild included. grep still found the key in it, so the
+// repo read as adopted while every build importing the props failed.
 func TestPropsMSBuildCannotLoadIsBroken(t *testing.T) {
 	props := strings.ReplaceAll("<Project>\n"+bootstrapImport+"\n</Project>\n", repoKey, "/Users/you/dev/R&D")
 	var stdout, stderr strings.Builder

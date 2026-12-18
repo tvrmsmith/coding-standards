@@ -210,9 +210,9 @@ Four things about it that are not obvious:
   own filter, because that one is keyed on what is staged rather than on the working tree.
 - **The scoping condition doubles as the registry.** `linters/dotnet.sh` asks `lint-changed
   adopted` whether a repo is adopted, which parses the props file for an `Import` whose
-  condition carries the repo's own `StartsWith('<repo>/')`. That is why the hook template needs
-  no per-language state and skips rather than fails in a repo that was only bootstrapped for
-  TypeScript. A props file that is not well-formed XML fails the commit, since MSBuild cannot
+  condition carries the repo's own `StartsWith('<repo>/')`, the path MSBuild-escaped as bootstrap
+  writes it. That is why the hook template needs no per-language state and skips rather than
+  fails in a repo that was only bootstrapped for TypeScript. A props file that is not well-formed XML fails the commit, since MSBuild cannot
   load it either.
 - **The IDE needs `launchctl`, not a shell profile.** A GUI-launched Rider or VS Code inherits
   from launchd and never reads `~/.zshenv.local`, so `bootstrap dotnet` also runs
