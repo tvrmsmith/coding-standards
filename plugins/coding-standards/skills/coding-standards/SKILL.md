@@ -105,10 +105,6 @@ beside it, and a wrong comment is worse than none, because the reader trusts it.
   `// reason` after `//nolint:linter`, or on the `#pragma warning disable` line.
 - **Generated files belong to their generator.** Do not edit their comments, or their code.
 
-## C#
-Touching `.cs` → read [`csharp.md`](./csharp.md) and apply it to the production code you write
-or review.
-
 ## React
 Touching `.jsx`/`.tsx`, or JSX or a `use*` hook in `.js`/`.ts` → read [`react.md`](./react.md) and
 apply it to every component and hook you write or review.

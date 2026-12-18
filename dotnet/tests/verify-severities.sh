@@ -31,7 +31,7 @@ fail() { printf '\nFAIL: %s\n' "$1" >&2; exit 1; }
 
 # The ids tests/Consumer is written to violate, asserted identically by all three delivery
 # sections below. One list, so adding a rule cannot be half-wired into the verification.
-injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013 S3776)
+injected_ids=(FAA0001 FAA0002 TVRM0001 TVRM0002 TVRM0003 TVRM0004 TVRM0005 TVRM0006 TVRM0007 TVRM0008 TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013 TVRM0014 TVRM0015 TVRM0016 TVRM0017 TVRM0018 S3776)
 
 # Single source of truth for the assertion-library version lives in Directory.Build.props.
 aa_version="$(sed -n 's/.*<AwesomeAssertionsVersion>\(.*\)<\/AwesomeAssertionsVersion>.*/\1/p' \
@@ -67,14 +67,15 @@ ef_version="$(sed -n 's/.*<EntityFrameworkCoreVersion>\(.*\)<\/EntityFrameworkCo
 [ -n "$ef_version" ] || fail "could not read EntityFrameworkCoreVersion from Directory.Build.props"
 
 migrations_cs="$dotnet_root/tests/Consumer/Migrations/MigrationViolations.cs"
+production_loops_cs="$dotnet_root/tests/Consumer/Migrations/ProductionLoops.cs"
 
-# TVRM0010 skips test projects, and every consumer below references xunit so TVRM0009 has a test
-# project to report in. So, as in tests/Consumer, the migration builds in a sibling project under
-# the consumer's Migrations/, which the consumer references. Arguments: the consumer directory,
-# the sibling's TreatWarningsAsErrors, and any further item for its ItemGroup.
+# TVRM0010 and TVRM0014 to TVRM0018 skip test projects, and every consumer below references xunit
+# so TVRM0009 has a test project to report in. So, as in tests/Consumer, their violations build in
+# a sibling project under the consumer's Migrations/, which the consumer references. Arguments: the
+# consumer directory, the sibling's TreatWarningsAsErrors, and any further item for its ItemGroup.
 add_migrations_project() {
   mkdir -p "$1/Migrations"
-  cp "$migrations_cs" "$1/Migrations/"
+  cp "$migrations_cs" "$production_loops_cs" "$1/Migrations/"
   cat > "$1/Migrations/Migrations.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -385,11 +386,11 @@ echo "    ours stood aside: the target's Sonar ran with its defaults and its own
 #
 # Changed-file scoping.
 #
-# A throwaway git repository holding the four violation files, all committed, and then three of
+# A throwaway git repository holding the five violation files, all committed, and then four of
 # them modified. The files carry disjoint id sets (SloppyAssertions.cs the FAA ones,
-# CustomRuleViolations.cs and MigrationViolations.cs the TVRM ones, CognitiveComplexity.cs S3776),
-# so "scoped correctly" and "suppressed everything" are distinguishable, which is the failure this
-# section exists to catch. S3776 reaches the scoping script by a different route than the
+# CustomRuleViolations.cs, MigrationViolations.cs and ProductionLoops.cs the TVRM ones,
+# CognitiveComplexity.cs S3776), so "scoped correctly" and "suppressed everything" are
+# distinguishable, which is the failure this section exists to catch. S3776 reaches the scoping script by a different route than the
 # generated ids, so it is checked on its own.
 #
 echo "==> Changed-file scoping"
@@ -450,6 +451,7 @@ echo "    clean tree: no injected diagnostics"
 printf '\n// touched\n' >> "$scoped/CustomRuleViolations.cs"
 printf '\n// touched\n' >> "$scoped/CognitiveComplexity.cs"
 printf '\n// touched\n' >> "$scoped/Migrations/MigrationViolations.cs"
+printf '\n// touched\n' >> "$scoped/Migrations/ProductionLoops.cs"
 one_changed="$(build_scoped)"
 grep -q 'warning TVRM0001' <<<"$one_changed" \
   || fail "the modified file's diagnostics were suppressed too — scoping suppressed everything"
@@ -457,14 +459,14 @@ grep -qE "CognitiveComplexity\.cs\($over_limit_line,[0-9]+\): warning S3776" <<<
   || fail "the modified file's S3776 was suppressed"
 # TVRM0009 and every rule after it ignore the config's severity lines, so each reports here only
 # if the script's changed-file mark reaches ChangedFileScope.
-for id in TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013; do
+for id in TVRM0009 TVRM0010 TVRM0011 TVRM0012 TVRM0013 TVRM0014 TVRM0015 TVRM0016 TVRM0017 TVRM0018; do
   grep -q "warning $id" <<<"$one_changed" \
     || fail "$id did not report on the modified file, so the scope script's mark never reached ChangedFileScope"
 done
 if grep -q 'warning FAA' <<<"$one_changed"; then
   fail "an unmodified file still reported: $(grep -oE 'warning FAA[0-9]{4}' <<<"$one_changed" | sort -u | tr '\n' ' ')"
 fi
-echo "    three files modified: their ids (S3776 included) report, the other file's do not"
+echo "    four files modified: their ids (S3776 included) report, the other file's do not"
 
 # The escape hatch, on the same tree: the whole standing backlog is still one flag away.
 both="$(build_scoped -p:TvrmsmithAnalyzersScopeToChanged=false)"

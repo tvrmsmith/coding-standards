@@ -18,3 +18,8 @@ TVRM0010 | Tvrmsmith.Migrations | Warning | NoRawSqlInMigrationsAnalyzer, [Docum
 TVRM0011 | Tvrmsmith.Design | Warning | NoSubtypeBranchingAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0011-no-subtype-branching)
 TVRM0012 | Tvrmsmith.Assertions | Warning | NoAssertionInLoopAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/test-best-practices/references/dotnet-awesome-assertions.md#never-assert-inside-a-loop-custom-rule)
 TVRM0013 | Tvrmsmith.Design | Warning | NoDomainStaticHelperAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/coding-standards/SKILL.md#logic-lives-with-its-data)
+TVRM0014 | Tvrmsmith.Design | Warning | PreferLinqAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0014-to-tvrm0018-prefer-linq)
+TVRM0015 | Tvrmsmith.Design | Warning | PreferLinqAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0014-to-tvrm0018-prefer-linq)
+TVRM0016 | Tvrmsmith.Design | Warning | PreferLinqAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0014-to-tvrm0018-prefer-linq)
+TVRM0017 | Tvrmsmith.Design | Warning | PreferLinqAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0014-to-tvrm0018-prefer-linq)
+TVRM0018 | Tvrmsmith.Design | Warning | PreferLinqAnalyzer, [Documentation](https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0014-to-tvrm0018-prefer-linq)

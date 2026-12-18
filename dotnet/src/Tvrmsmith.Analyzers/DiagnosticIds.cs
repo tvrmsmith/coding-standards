@@ -83,4 +83,35 @@ public static class DiagnosticIds
     /// static helper type in a domain project.
     /// </summary>
     public const string NoDomainStaticHelper = "TVRM0013";
+
+    /// <summary>
+    /// <c>prefer-linq-projection</c>. A <c>foreach</c> in production code that only adds to a local
+    /// list or set it started empty, which <c>Select</c>, <c>Where</c> or <c>SelectMany</c> and
+    /// <c>ToList</c> or <c>ToHashSet</c> build as one expression.
+    /// </summary>
+    public const string PreferLinqProjection = "TVRM0014";
+
+    /// <summary>
+    /// <c>prefer-linq-sum</c>. A <c>foreach</c> in production code that only adds to a local number
+    /// it started at zero, which is <c>Sum</c>.
+    /// </summary>
+    public const string PreferLinqSum = "TVRM0015";
+
+    /// <summary>
+    /// <c>prefer-linq-count</c>. A <c>foreach</c> in production code that only increments a local
+    /// counter it started at zero, which is <c>Count</c>.
+    /// </summary>
+    public const string PreferLinqCount = "TVRM0016";
+
+    /// <summary>
+    /// <c>prefer-linq-any-all</c>. A <c>foreach</c> in production code that returns one boolean from
+    /// inside an <c>if</c> and the other right after the loop, which is <c>Any</c> or <c>All</c>.
+    /// </summary>
+    public const string PreferLinqAnyAll = "TVRM0017";
+
+    /// <summary>
+    /// <c>prefer-linq-to-dictionary</c>. A <c>foreach</c> in production code that only calls
+    /// <c>Add(key, value)</c> on a local dictionary it started empty, which is <c>ToDictionary</c>.
+    /// </summary>
+    public const string PreferLinqToDictionary = "TVRM0018";
 }
