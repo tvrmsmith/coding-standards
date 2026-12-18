@@ -11,7 +11,7 @@
 # release alone is not enough: golangci-lint decides which one the binary links. build.sh refuses
 # to build when this version requires a staticcheck release it does not know, which is the prompt
 # to check that release and drop the override or extend its list.
-version: v2.13.2
+version: v2.16.0
 name: tvrmsmith-gcl
 destination: ./bin
 

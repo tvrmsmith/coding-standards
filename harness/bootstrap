@@ -323,7 +323,17 @@ command -v go >/dev/null 2>&1 || die 'no go on PATH'
 # into it, so a binary left over from an older rule set is worse than none. The Go build cache
 # makes the rerun cheap.
 info 'building the personal golangci-lint binary'
-"$hub/go/build.sh" 2>&1 | sed 's/^/  /' || die 'go/build.sh failed'
+# The cause of a failure is buried above golangci-lint custom's long download and compile
+# output, so the tail is repeated on stderr next to the failure line, where a reader (or a
+# caller that keeps only the last lines) looks.
+build_log=$(mktemp "${TMPDIR:-/tmp}/bootstrap-go-build.XXXXXX") || die 'cannot create a temporary file'
+if ! "$hub/go/build.sh" 2>&1 | tee "$build_log" | sed 's/^/  /'; then
+  printf '\nlast lines of go/build.sh:\n' >&2
+  tail -n 20 "$build_log" | sed 's/^/  /' >&2
+  rm -f "$build_log"
+  die 'go/build.sh failed; rerun it for the whole output'
+fi
+rm -f "$build_log"
 
 # ---------------------------------------------------------------------------------------
 step 'Registry'

@@ -46,6 +46,16 @@ internal static class Descriptors
     private const string NoDomainStaticHelperDocs =
         "https://github.com/tvrmsmith/coding-standards/blob/main/plugins/coding-standards/skills/coding-standards/SKILL.md#logic-lives-with-its-data";
 
+    private const string PreferLinqDocs =
+        "https://github.com/tvrmsmith/coding-standards/blob/main/dotnet/README.md#tvrm0014-to-tvrm0018-prefer-linq";
+
+    private const string PreferLinqDescription =
+        "A loop whose only job is to build a collection, a total or an answer from another collection "
+        + "says how rather than what, and invites the next edit to mix a lookup, an early exit or a "
+        + "side effect into the same body. A LINQ call says what in one expression, with any per-element "
+        + "mapping in a lambda or a named method. Reported only when the body lifts into a lambda "
+        + "unchanged; a body that awaits, or does anything else, is not reported.";
+
     /// <summary>TVRM0001 — <c>combine-assertions-on-same-object</c>.</summary>
     public static readonly DiagnosticDescriptor CombineAssertionsOnSameObject = new(
         id: DiagnosticIds.CombineAssertionsOnSameObject,
@@ -337,5 +347,65 @@ internal static class Descriptors
             + "and factories in an *Errors catalog that return an Error or Result type are exempt. A "
             + "helper on an enum belongs in an extension method.",
         helpLinkUri: NoDomainStaticHelperDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    /// <summary>TVRM0014 <c>prefer-linq-projection</c>.</summary>
+    public static readonly DiagnosticDescriptor PreferLinqProjection = new(
+        id: DiagnosticIds.PreferLinqProjection,
+        title: "Build a collection with a LINQ projection, not a loop that adds to it",
+        messageFormat: "This loop only fills '{0}'; build it with {1}",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: PreferLinqDescription,
+        helpLinkUri: PreferLinqDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    /// <summary>TVRM0015 <c>prefer-linq-sum</c>.</summary>
+    public static readonly DiagnosticDescriptor PreferLinqSum = new(
+        id: DiagnosticIds.PreferLinqSum,
+        title: "Compute a total with Sum, not a loop that adds to it",
+        messageFormat: "This loop only adds to '{0}'; compute it with {1}",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: PreferLinqDescription,
+        helpLinkUri: PreferLinqDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    /// <summary>TVRM0016 <c>prefer-linq-count</c>.</summary>
+    public static readonly DiagnosticDescriptor PreferLinqCount = new(
+        id: DiagnosticIds.PreferLinqCount,
+        title: "Count with Count, not a loop that increments a counter",
+        messageFormat: "This loop only increments '{0}'; compute it with {1}",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: PreferLinqDescription,
+        helpLinkUri: PreferLinqDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    /// <summary>TVRM0017 <c>prefer-linq-any-all</c>.</summary>
+    public static readonly DiagnosticDescriptor PreferLinqAnyAll = new(
+        id: DiagnosticIds.PreferLinqAnyAll,
+        title: "Test elements with Any or All, not a loop that returns a boolean",
+        messageFormat: "This loop only answers whether {0}; return {1} instead",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: PreferLinqDescription,
+        helpLinkUri: PreferLinqDocs,
+        customTags: WellKnownDiagnosticTags.NotConfigurable);
+
+    /// <summary>TVRM0018 <c>prefer-linq-to-dictionary</c>.</summary>
+    public static readonly DiagnosticDescriptor PreferLinqToDictionary = new(
+        id: DiagnosticIds.PreferLinqToDictionary,
+        title: "Build a dictionary with ToDictionary, not a loop that adds to it",
+        messageFormat: "This loop only fills '{0}'; build it with {1}",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: PreferLinqDescription,
+        helpLinkUri: PreferLinqDocs,
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 }

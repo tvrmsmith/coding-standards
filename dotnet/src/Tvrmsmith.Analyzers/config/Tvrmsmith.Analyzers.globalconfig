@@ -145,6 +145,12 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # and is not a test name. The default lives in the analyzer alone; to tune it from measurement, a target
 # repo sets `tvrmsmith_domain_assembly_pattern` in its own global config, never a per-type
 # allowlist. See dotnet/README.md.
+#
+# TVRM0014 to TVRM0018 prefer-linq-projection, -sum, -count, -any-all and -to-dictionary: a foreach
+# in production code whose body only fills a local list, set or dictionary it started empty, adds
+# to or increments a number it started at zero, or returns one boolean from an if and the other
+# after the loop. Each is one LINQ call. A body that awaits, does anything else, or reads what a
+# lambda cannot capture is not reported, and test projects are skipped. See dotnet/README.md.
 
 # --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
 #

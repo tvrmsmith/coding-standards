@@ -78,7 +78,7 @@ back to an older commit than the one golangci-lint asks for. A comment above `ve
 does not matter: `custom` builds the version it is told to, not its own.
 
 ```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 ./build.sh
 ```
 
@@ -87,6 +87,13 @@ good binary that silently enables nothing, so `build.sh` finishes by running the
 `test/smoke/`, which holds one deliberate violation, and fails if nothing is reported.
 `help linters` cannot answer the same question: it takes no `--config`, and a custom linter does
 not exist until a config declares it.
+
+Lint hooks keep running `bin/tvrmsmith-gcl` while `build.sh` rebuilds it, so the build happens
+in a staging directory under `bin/`, both proofs run on the staged binary, and only a binary that
+passed them is renamed over the old one. A failed build leaves the old binary working, and the
+rename gives the path a new inode, which macOS needs: it SIGKILLs a signed binary rewritten in
+place. The smoke run passes `--allow-serial-runners`, as the hook does, so it waits for a lint run
+elsewhere on the machine that holds golangci-lint's lock instead of exiting 3.
 
 ## The custom analyzers
 
@@ -98,6 +105,12 @@ not exist until a config declares it.
 
 `no-raw-sql-in-migrations` (Roslyn's `TVRM0010`) has no Go half: it reads raw SQL handed to an EF
 Core migration, and Go has no EF Core.
+
+The `prefer-linq-*` rules (Roslyn's `TVRM0014` to `TVRM0018`) have no Go half. They report a C#
+`foreach` that only builds a list, a sum, a count, a dictionary or a yes-or-no answer, because LINQ
+says each in one call. Go has no counterpart to rewrite into: the standard library has no `Map`,
+`Filter` or `Reduce`, `slices` stops at searching and sorting a slice already built, and a `for`
+loop that appends is how idiomatic Go builds one slice from another.
 
 One `register.Plugin` call per rule rather than one plugin holding every analyzer: the registered
 name *is* the linter name in the config, so a name per rule is what lets each be enabled,
@@ -122,7 +135,9 @@ Three scoping decisions, each one a false positive not taken:
   assertion over it would change what the test does.
 - **The subject has to be a field selection.** `assert.NoError(t, err)` and
   `assert.Equal(t, want, got)` are already whole-value assertions, and a chain through a call
-  (`load().Title`, then `load().Size`) is two calls rather than one object.
+  (`load().Title`, then `load().Size`) is two calls rather than one object. Unlike Roslyn's
+  `TVRM0001`, this half takes no literal-key lookup (`h.Get("X-Id")`) or index either: the
+  combined assertion is an equality on the struct, and a lookup result has no field to land on.
 - **The root is a `types.Object`, not a name.** Two assertions on the same spelling in different
   scopes are not a group.
 
@@ -292,7 +307,7 @@ a finding belongs to `lint-changed`, which reads the JSON report and keeps only 
 touched.
 
 Known gap: a Go finding over a multi-line span is scoped by its first line alone. golangci-lint
-2.13.2 does not carry `analysis.Diagnostic.End` into its JSON report, so the `LineRange` the
+2.16.0 does not carry `analysis.Diagnostic.End` into its JSON report, so the `LineRange` the
 parser would widen the span from is nil on every issue, including the spans
 `commentblocklength` and `combineassertions` set. Extending an existing over-long comment block
 without touching the line the block is reported at therefore does not block today. Closing it
