@@ -203,7 +203,7 @@ jobs:
             {
               echo "PR_NUMBER=$ISSUE_NUMBER"
               echo "BRANCH=$(jq -r '.head.ref' <<<"$pr_json")"
-              echo "CHECKOUT_REF=$(jq -r '.head.ref' <<<"$pr_json")"
+              echo "CHECKOUT_REF=$(jq -r '.head.sha' <<<"$pr_json")"
               echo "HEAD_BEFORE=$(jq -r '.head.sha' <<<"$pr_json")"
               echo "COMMENT_URL=$(jq -r '.html_url' <<<"$comment_json")"
             } >>"$GITHUB_ENV"
@@ -282,7 +282,10 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The pull request's branch on a comment run; empty, the default, otherwise.
+          # The pull request's head commit on a comment run; empty, the default,
+          # otherwise. A commit, not the branch: Archon checks the branch out in
+          # a worktree of its own, and git refuses that while this checkout
+          # holds the same branch.
           ref: ${{ env.CHECKOUT_REF }}
           fetch-depth: 0
           persist-credentials: false
