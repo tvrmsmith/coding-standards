@@ -148,7 +148,7 @@ unit_node() {
     flags+=(--experimental-test-coverage
       --test-reporter=lcov --test-reporter-destination="$out/lcov.info")
   fi
-  node --test "${flags[@]}" test/*.test.js
+  node --test "${flags[@]}" test/*.test.ts
 }
 
 unit=${1:?usage: no-mistakes-unit.sh root|go|dotnet|node|select ...}

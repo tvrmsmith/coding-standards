@@ -6,6 +6,14 @@ with **no off-the-shelf rule**. Everything that does have one lives in
 
 Flat config only.
 
+## TypeScript with no build
+
+The package ships its TypeScript sources as they are, with no build step and no emitted
+JavaScript. Node 22.18 or later runs them through its own type stripping. That works because
+consumers reach the package through pnpm `link:` symlinks, which Node resolves to the real path
+outside `node_modules`: Node refuses to strip types from a file inside `node_modules`. If the
+package is ever published or copied into `node_modules`, it needs a build first.
+
 ## Rules
 
 | Rule | Guideline | Fixable |
@@ -23,7 +31,7 @@ Flat config only.
 A1 has no off-the-shelf rule at all. A2 mostly does, and `no-quantifier-assertion` covers
 what those rules leave behind: `expect(xs.every(p)).toBe(true)`, where the collection is
 gone before the matcher runs. Which residue shape earned a rule was decided by measuring a
-target repo, not by intuition. See `measure-a2-residue.mjs` in the config package, and the
+target repo, not by intuition. See `measure-a2-residue.ts` in the config package, and the
 rule doc's provenance section.
 
 The *Comments* guideline has no off-the-shelf rule in either ecosystem: every length rule on

@@ -152,7 +152,7 @@ dotnet_diagnostic.TVRM0008.severity = warning
 # after the loop. Each is one LINQ call. A body that awaits, does anything else, or reads what a
 # lambda cannot capture is not reported, and test projects are skipped. See dotnet/README.md.
 
-# --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.mjs) ---
+# --- BEGIN generated: built-in CA severities (node dotnet/generate-ca-severities.ts) ---
 #
 # The 262 CA rules the .NET SDK ships *quiet*, minus 25 exclusions.
 # Quiet means the build shows nothing without this file: 125 of them are disabled

@@ -36,6 +36,14 @@ export default [...packageOwnConfig, ...base]
 The preset does not set a parser or `languageOptions`. The consumer's config supplies those; the
 preset only adds plugins and rules.
 
+## TypeScript with no build
+
+The package ships its TypeScript sources as they are, with no build step and no emitted
+JavaScript. Node 22.18 or later runs them through its own type stripping. That works because
+consumers reach the package through pnpm `link:` symlinks, which Node resolves to the real path
+outside `node_modules`: Node refuses to strip types from a file inside `node_modules`. If the
+package is ever published or copied into `node_modules`, it needs a build first.
+
 ## One wrapper, both paths
 
 A consumer reaches these rules through the `eslint-layer.js` wrapper in `harness/` — the pre-commit
@@ -89,7 +97,7 @@ knowing before changing it:
 `@vitest/eslint-plugin` is deliberately absent. It is a fork of these same rules with a smaller set
 in this family, so registering it alongside would double-report every violation and add no coverage.
 
-Test files are matched by `**/*.{test,spec}.*` and `**/__tests__/**` (see `globs.js`), a convention
+Test files are matched by `**/*.{test,spec}.*` and `**/__tests__/**` (see `globs.ts`), a convention
 both runners share.
 
 ## Rules, and the guideline each one enforces
@@ -129,7 +137,7 @@ EF Core migration, and TypeScript has no EF Core.
 
 `no-quantifier-assertion` is the only custom A2 rule, and it exists because the off-the-shelf
 A2 layer has a measured hole: `expect(xs.every(p)).toBe(true)` reduces the collection to a
-boolean before the matcher runs, and nothing upstream sees it. `measure-a2-residue.mjs` buckets
+boolean before the matcher runs, and nothing upstream sees it. `measure-a2-residue.ts` buckets
 a target repo's boolean assertions to show which uncovered shapes are worth a rule and which
 stay review-only. Run it before proposing another one.
 
@@ -292,7 +300,7 @@ caught by `no-adjust-state-on-prop-change`.
 ## The off-the-shelf layers (no guideline)
 
 Several slices enable rules that answer to no guideline. Each is here on the one-directional mapping:
-the plugin was already installed, and the rule is already right. `base.js` and `react.js` name every
+the plugin was already installed, and the rule is already right. `base.ts` and `react.ts` name every
 rule with a comment on the ones that need one, and they are the enumeration. Repeating the list here
 would only give it a second place to go stale.
 
@@ -331,7 +339,7 @@ A few things worth knowing before editing them:
   over `sonarjs/async-test-assertions`, and `eslint-plugin-regexp` over Sonar's regex family.
 - **The a11y slice takes its allowlists from upstream, not from here.** Seven `jsx-a11y` rules
   decide against a role/element table that upstream ships as *options* rather than defaults, so the
-  bare rule rejects correct ARIA: with no options, no element may carry any role. `react.js` sets
+  bare rule rejects correct ARIA: with no options, no element may carry any role. `react.ts` sets
   the severity and reads the table out of the plugin's own recommended config. Copying it here
   would be a stale cache of something maintained against the ARIA spec.
 - **The web-framework slice is silent unless a package runs a server.** Almost every rule in it
@@ -345,7 +353,7 @@ A few things worth knowing before editing them:
 
 ## The typed layer
 
-`typed.js` holds every rule that reads the TypeScript checker: the `typescript-eslint` promise,
+`typed.ts` holds every rule that reads the TypeScript checker: the `typescript-eslint` promise,
 `any`-leakage, dead-code and one-right-answer families, Sonar's type-confusion and ignored-result
 rules, and the handful of jest rules that need a type to decide. `typescript-eslint` treats these as
 the half of the plugin worth having, and the reason they were held back was never that they are
@@ -380,7 +388,7 @@ Two things about the severities here:
   changed-line filter, not the severity, that keeps a commit from blocking on someone else's type
   declarations.
 - **The overlaps stay resolved in favour of the untyped copy.** Where a plugin ships both, the
-  typed layer drops its version rather than double-reporting. `typed.js` names each one it dropped.
+  typed layer drops its version rather than double-reporting. `typed.ts` names each one it dropped.
 
 ## Deliberately not enabled
 
@@ -447,7 +455,7 @@ selectors over.
 pnpm test
 ```
 
-`test/cases.js` holds at least one case per enabled rule — a violating sample the rule must fire on
+`test/cases.ts` holds at least one case per enabled rule — a violating sample the rule must fire on
 and a compliant sample it must stay silent on — linted through the preset against `test/fixture-package/`,
 a stand-in consumer that supplies the parser exactly as a real package would. The suite also asserts
 the case list and the preset name the same rule set, so a rule cannot be added without a fixture.

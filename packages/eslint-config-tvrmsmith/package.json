@@ -7,23 +7,24 @@
   "license": "MIT",
   "packageManager": "pnpm@9.15.9",
   "exports": {
-    ".": "./index.js",
-    "./base": "./base.js",
-    "./react": "./react.js",
-    "./typed": "./typed.js",
+    ".": "./index.ts",
+    "./base": "./base.ts",
+    "./react": "./react.ts",
+    "./typed": "./typed.ts",
     "./package.json": "./package.json"
   },
   "files": [
-    "index.js",
-    "base.js",
-    "react.js",
-    "typed.js",
-    "globs.js",
+    "index.ts",
+    "base.ts",
+    "react.ts",
+    "typed.ts",
+    "globs.ts",
     "README.md"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "measure": "node measure.mjs"
+    "test": "tsc -p . && node --test test/*.test.ts",
+    "typecheck": "tsc -p .",
+    "measure": "node measure.ts"
   },
   "peerDependencies": {
     "eslint": ">=8.57.0"
@@ -45,6 +46,7 @@
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
+    "@types/eslint-plugin-jsx-a11y": "^6.10.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

@@ -89,7 +89,7 @@ if [ "$lang" = ts ]; then
     (cd "$harness" && pnpm install --silent) || die 'pnpm install failed in the harness'
   }
   # The harness reaches the preset through pnpm's link: protocol, which symlinks the package
-  # directory but does not install that package's own dependencies — and base.js imports five
+  # directory but does not install that package's own dependencies — and base.ts imports five
   # plugins. The hub has no workspace root, so nothing else installs them either and a fresh
   # clone dies at the smoke check with ERR_MODULE_NOT_FOUND.
   for pkg in "$hub"/packages/*/; do
@@ -158,7 +158,7 @@ if (cd "$repo" && git ls-files --error-unmatch .vscode/settings.json >/dev/null 
   die '.vscode/settings.json is tracked in this repository — refusing to modify a shared file'
 fi
 
-node "$harness/write-vscode-settings.mjs" "$repo" "${package_dirs[@]}" \
+node "$harness/write-vscode-settings.ts" "$repo" "${package_dirs[@]}" \
   | sed 's/^/  /' || die 'failed to write editor settings'
 
 if (cd "$repo" && git check-ignore -q .vscode/settings.json); then
