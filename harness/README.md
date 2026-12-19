@@ -50,7 +50,7 @@ hook and the bootstrap smoke check fail loudly on the first `.ts` import.
 | File | Job |
 | --- | --- |
 | `eslint-layer.js` | The JavaScript entry ESLint and the editor are handed, because ESLint loads a TypeScript `--config` only through jiti or an unstable flag. It only imports `eslint-layer.ts`, which loads the package's own ESLint config, spreads the personal preset after it. The layering, and the typed-layer gate. |
-| `lint-changed.sh` | The one entrypoint. Resolves the repo, computes the changed set, runs every language branch that applies, then runs one `lint-changed` over every report the branches produced and, on a full `--staged` run, spends the waivers it matched once the whole run is clean. Appends a line per language that ran to the run log. `--only` runs a single branch. |
+| `lint-changed.sh` | The one entrypoint. Resolves the repo, computes the changed set, runs every language branch that applies, then runs one `lint-changed` over every report the branches produced and, on a full `--staged` run, spends the waivers it matched once the whole run is clean. Appends a line per language that ran to the run log. `--only` runs a single branch. `--timings` also reports where the run's time went. |
 | `linters/common.sh` | What every branch shares: argument parsing, repo resolution with the registry key from `lint-changed registry-key`, the changed set from `lint-changed changed-paths`, the scratch directory, `owner_groups`, which asks `lint-changed owners` for the build unit owning each changed file, `adoption`, which asks `lint-changed adopted` whether a registry names the repo, the ancestor walk `ts.sh` uses to find a package's installed ESLint, `lint_changed_bin`, which builds the filter once per run and memoises the path to a file, `add_reports`, the call every branch ends on to hand its reports up, `report_count`, which counts the reports handed up so far so the dispatcher can tell which branches ran, `run_filter`, the one `lint-changed` call that reads them, `spend_waivers`, `log_run`, which appends the run log through `lint-changed log-run`, and `rank_status`, the one place the ADR 0010 exit convention is folded. |
 | `linters/ts.sh` | Lints the changed JavaScript and TypeScript, each file through its own package's ESLint binary, to a JSON report, then hands every report up to the dispatcher's one `lint-changed` run, which blocks the commit on any finding touching a changed line. |
 | `linters/dotnet.sh` | The C# counterpart: builds the projects owning the changed `.cs` to SARIF, then hands every report up to the dispatcher's one `lint-changed` run, which blocks the commit on any finding touching a changed line. A directory holding several `.csproj` builds every one, since each compiles every `.cs` below it. |
@@ -192,8 +192,10 @@ language lists its 10 slowest rules or analyzers, slowest first, from the linter
 
 1. TypeScript: ESLint's `--stats`, which adds each rule's time per file to the JSON report the
    filter already reads. Summed over every file, plus `(parse)` for parsing. `--stats` arrived in
-   ESLint 9, so a package on ESLint 8 gets its wall time and a note instead. `TIMING=1` is not used:
-   it prints its table on stdout, inside the report.
+   ESLint 9, so a package on ESLint 8 gets its wall time and a note instead. Under
+   `TVRMSMITH_TS_LINTER=bun`, a package bun lints gets only its wall time, since Bun 1.5 accepts
+   `--stats` but reports no per-rule times; one that falls back to ESLint keeps them. `TIMING=1`
+   is not used: it prints its table on stdout, inside the report.
 2. Go: golangci-lint's `-v` log, whose analyzer stages are times summed over its parallel
    workers. golangci-lint prints only its 10 slowest stages per module, and a stage is an analyzer
    rather than a linter: `govet` runs as several, and `buildir` and `buildssa` are the shared
