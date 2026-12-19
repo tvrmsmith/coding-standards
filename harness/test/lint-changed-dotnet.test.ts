@@ -98,8 +98,8 @@ function runLog(f: Fixture): RunLogLine[] {
 }
 
 /** Runs the script over the staged change. */
-function lint(f: Fixture): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync(script, ['--only', 'dotnet', '--staged'], {
+function lint(f: Fixture, flags: string[] = []): { status: number | null; stdout: string; stderr: string } {
+  const result = spawnSync(script, ['--only', 'dotnet', ...flags, '--staged'], {
     cwd: f.repo,
     encoding: 'utf8',
     env: {
@@ -183,6 +183,24 @@ describe('lint-changed.sh --only dotnet', () => {
       for (const count of Object.values(findings)) {
         assert.ok(Number.isInteger(count) && count > 0, `finding count is not a positive integer: ${count}`)
       }
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('--timings keeps the verdict and records the analyzers ReportAnalyzer timed', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      writeFileSync(join(f.repo, 'src', 'Foo.cs'), 'public class Foo { public void M() { int x = 1; } }\n')
+      git(f.repo, 'add', 'src/Foo.cs')
+
+      const { status, stdout, stderr } = lint(f, ['--timings'])
+      assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stdout, /CS0219/)
+      const history = readFileSync(join(f.root, 'state/coding-standards/timings.jsonl'), 'utf8').trim().split('\n')
+      assert.equal(history.length, 1)
+      const { top } = JSON.parse(history[0])
+      assert.ok(top.dotnet?.length > 0, `expected analyzer times, got ${history[0]}\nstderr:\n${stderr}`)
     } finally {
       f.cleanup()
     }

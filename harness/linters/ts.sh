@@ -36,10 +36,16 @@ ts_owns() {
 # passing it, since every changed file in it would otherwise go unlinted and report clean.
 _ts_has_eslint_bin() { [ -x "$1/node_modules/.bin/eslint" ]; }
 
+# The major version of the ESLint installed in $1/node_modules, empty when unreadable. --stats,
+# the per-rule times --timings reads, arrived in ESLint 9, and ESLint 8 refuses the flag.
+_ts_eslint_major() {
+  sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([0-9][0-9]*\)\..*/\1/p' "$1/node_modules/eslint/package.json" 2>/dev/null | head -n 1
+}
+
 ts_lint() {
   local file pkg eslint_dir eslint_bin status=0 present=() batch=()
   local report reports=() groups=$scratch/ts-owners
-  local report_dir=$scratch/ts-reports package_count=0
+  local report_dir=$scratch/ts-reports package_count=0 stats=() started major
 
   # 1, not 2: nothing was linted, so this is the gate breaking rather than a surviving finding.
   if [ ! -f "$layer" ]; then
@@ -94,6 +100,19 @@ ts_lint() {
     package_count=$((package_count + 1))
     report=$report_dir/$package_count.json
 
+    # With --timings, ESLint 9 adds each rule's time per file to the same JSON report, which the
+    # filter reads past. Not TIMING=1, which prints its table on stdout, inside the report.
+    stats=()
+    if [ "$timings" -eq 1 ]; then
+      major=$(_ts_eslint_major "$repo_root/$eslint_dir")
+      if [ "${major:-0}" -ge 9 ]; then
+        stats=(--stats)
+      else
+        timing_source note ts "$pkg" "$pkg has no per-rule times: its ESLint is older than 9, which added --stats"
+      fi
+    fi
+    started=$(timing_now)
+
     # Two flags are load-bearing, so each gets its reason.
     #
     # --format json onto stdout, captured into $report, which is the --report shape lint-changed
@@ -110,7 +129,7 @@ ts_lint() {
     # notes and the real diagnostics of a run that went wrong, and a reader needs those where they
     # happen rather than folded into a failure message after the fact.
     ( cd "$pkg" && ESLINT_USE_FLAT_CONFIG=true "$eslint_bin" \
-      --config "$layer" --format json --no-warn-ignored "${batch[@]}" ) </dev/null >"$report"
+      --config "$layer" --format json --no-warn-ignored ${stats[@]+"${stats[@]}"} "${batch[@]}" ) </dev/null >"$report"
     case $? in
       # 0 and 1 both mean ESLint ran: 1 is its code for having reported an error, and the verdict
       # over a finding is lint-changed's now, not ESLint's. Anything else — a fatal config error is
@@ -130,6 +149,8 @@ ts_lint() {
         ;;
       *) status=1; echo "=== $pkg — the lint run failed ===" >&2 ;;
     esac
+    timing_step ts "ts $pkg" "$started"
+    [ ${#stats[@]} -eq 0 ] || [ ! -s "$report" ] || timing_source eslint ts "$pkg" "$report"
   done <"$groups"
 
   # Every package that did produce a report still hands it on, beside a 1 for the one that blew

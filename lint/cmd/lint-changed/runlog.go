@@ -98,21 +98,27 @@ func keptCounts(path string) (map[string]map[string]int, error) {
 // appendRunLog writes data to the run log with a single O_APPEND write, so
 // concurrent runs never interleave inside one call's lines.
 func appendRunLog(data []byte) error {
+	return appendStateLog("lint-runs.jsonl", "run log", data)
+}
+
+// appendStateLog appends data to the named file in the state directory with
+// a single O_APPEND write; what names the file in errors.
+func appendStateLog(name, what string, data []byte) error {
 	dir := stateDir()
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("creating run log directory: %w", err)
+		return fmt.Errorf("creating %s directory: %w", what, err)
 	}
-	path := filepath.Join(dir, "lint-runs.jsonl")
+	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G304: path under the state directory
 	if err != nil {
-		return fmt.Errorf("opening run log: %w", err)
+		return fmt.Errorf("opening %s: %w", what, err)
 	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("writing run log %s: %w", path, err)
+		return fmt.Errorf("writing %s %s: %w", what, path, err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("closing run log %s: %w", path, err)
+		return fmt.Errorf("closing %s %s: %w", what, path, err)
 	}
 	return nil
 }

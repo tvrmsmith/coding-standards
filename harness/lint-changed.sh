@@ -6,6 +6,12 @@
 #   lint-changed.sh --since main            # everything changed against a ref
 #   lint-changed.sh --files a.ts b.go       # an explicit list, languages may be mixed
 #   lint-changed.sh --only go --since main
+#   lint-changed.sh --timings --staged      # also report where the time went (before --files)
+#
+# --timings, or TVRMSMITH_LINT_TIMINGS=1 in the environment for a run through the pre-commit hook,
+# prints each language's wall time and its slowest rules, analyzers or linters on stderr after the
+# results, writes the run as a Chrome trace file and appends a line to a history of runs. The
+# harness README says where both go and how to compare runs.
 #
 # One entrypoint, because which languages apply is the tool's question and not the caller's. Each
 # branch already self-gates — TypeScript skips a package with no ESLint config or no installed
@@ -71,6 +77,7 @@ linters=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/linters
 for lang in $LANGUAGES; do . "$linters/$lang.sh" || exit 1; done
 
 parse_args "$@"
+[ "$timings" -eq 0 ] || mkdir -p "$timings_dir" || exit 1
 
 if [ -n "$only" ]; then
   # Compared token by token. A substring match over " $LANGUAGES " accepts `--only "ts dotnet"`,
@@ -131,8 +138,10 @@ for lang in $LANGUAGES; do
   # anything else is it breaking, including a 127 from a function that was never defined, so it
   # reports as 1 rather than as some richer code the hook cannot read.
   reports_before=$(report_count)
+  started=$(timing_now)
   "${lang}_lint" "${owned[@]}"
   branch_status=$?
+  timing_step "$lang" "$lang" "$started"
   # Ran when it handed the filter at least one report, or broke. A branch that reached add_reports
   # with none linted nothing, so it counts no more than one that skipped: a clean line for it would
   # read as a language checked when no linter saw a file.
@@ -144,8 +153,10 @@ done
 
 # One filter over every branch's reports, folded the same way, so a broken branch's 1 still
 # outranks a finding the filter found.
+started=$(timing_now)
 run_filter
 filter_status=$?
+timing_step filter filter "$started"
 status=$(rank_status "$status" "$filter_status")
 
 # Spent here and nowhere else, and only on a clean total of the one run that spends. See $spends
@@ -158,5 +169,7 @@ fi
 # record of the run and not part of it. The guard is bash 3.2's, where a bare empty array under
 # `set -u` aborts with 127, which would turn every run no branch took part in into a broken gate.
 log_run "$status" ${ran[@]+"${ran[@]}"}
+
+report_timings "$status"
 
 exit "$status"
