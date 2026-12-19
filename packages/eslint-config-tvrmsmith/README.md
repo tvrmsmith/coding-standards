@@ -44,6 +44,30 @@ consumers reach the package through pnpm `link:` symlinks, which Node resolves t
 outside `node_modules`: Node refuses to strip types from a file inside `node_modules`. If the
 package is ever published or copied into `node_modules`, it needs a build first.
 
+## TypeScript versions
+
+`@typescript-eslint/parser` reads every TypeScript file, typed or not, so a consumer needs a
+`typescript` install that typescript-eslint accepts. That is 5.0 through 6.0:
+
+1. typescript-eslint 8 accepts TypeScript below 6.1.
+2. `eslint-plugin-sonarjs` needs TypeScript 5 or later.
+3. CI runs the whole suite on 5.0.4, 5.4.5, 5.9.3 and 6.0.3, each in its own install:
+   `packages/test-on-typescript.sh <version>...` does the same on any machine.
+
+A consumer on TypeScript 7 keeps a 6.0 install for the linters beside it. This repository does
+exactly that: `bun check` checks its types with TypeScript 7.1, and its `typescript` devDependency
+stays on 6.0 for typescript-eslint.
+
+Under pnpm, a consumer on a TypeScript other than the one `eslint-plugin-sonarjs` resolves gets two
+copies, and sonarjs's type-aware rules then report nothing against a program the other copy built.
+On 5.x with no override, 10 to 14 of them went silent in the preset's own suite. A
+`pnpm.overrides` entry pinning `typescript` to the consumer's version gives one copy and every rule
+back:
+
+```json
+{ "pnpm": { "overrides": { "typescript": "5.9.3" } } }
+```
+
 ## One wrapper, both paths
 
 A consumer reaches these rules through the `eslint-layer.js` wrapper in `harness/` — the pre-commit
@@ -452,7 +476,8 @@ selectors over.
 ## Tests
 
 ```bash
-pnpm test
+pnpm test           # bun check, then bun test: needs the Bun in .bun-version
+pnpm run test:node  # tsc and node --test, the same suite without Bun
 ```
 
 `test/cases.ts` holds at least one case per enabled rule — a violating sample the rule must fire on

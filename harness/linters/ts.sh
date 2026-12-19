@@ -16,6 +16,13 @@
 
 layer=${TVRMSMITH_ESLINT_LAYER:-$harness/eslint-layer.js}
 
+# Opt-in: TVRMSMITH_TS_LINTER=bun runs each package through Bun 1.5's linter instead, by way of
+# bun-lint.sh, which stands in for the ESLint binary below. Only an untyped package runs on bun;
+# one that lints with types, a missing bun or an older one all fall back to the package's ESLint.
+# Any other value, unset included, is ESLint, which stays the default and the reference. See
+# bun-lint.sh for why the typed layer stays on ESLint.
+ts_linter=${TVRMSMITH_TS_LINTER:-eslint}
+
 ts_owns() {
   case "$1" in
     *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|*.mts|*.cts) return 0 ;;
@@ -83,6 +90,10 @@ ts_lint() {
       continue
     }
     eslint_bin=$repo_root/$eslint_dir/node_modules/.bin/eslint
+    if [ "$ts_linter" = bun ]; then
+      export TVRMSMITH_BUN_LINT_ESLINT=$eslint_bin
+      eslint_bin=$harness/linters/bun-lint.sh
+    fi
 
     # One report per package, named by count rather than by the package path, which can hold any
     # byte a directory name can.
