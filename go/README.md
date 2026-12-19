@@ -429,8 +429,8 @@ Tried and dropped:
 The hook lets a run take every core at full priority, because a commit waits on it. Capping a run
 at two cores (`GOMAXPROCS=2`) spent the same total CPU spread over longer: 4.8 s instead of 3.2 s
 wall for a cold package. To make a run yield to other work, set `GOMAXPROCS` in the environment the
-hook runs in, for example `GOMAXPROCS=2 git commit`; the hook keeps a caller's value. Neither
-changes the findings.
+hook runs in, for example `GOMAXPROCS=2 git commit`; the hook keeps a caller's value. The core
+count never changes the findings, only how long a run takes.
 
 ## Tests
 
