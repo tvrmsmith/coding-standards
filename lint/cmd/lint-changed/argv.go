@@ -28,7 +28,7 @@ import (
 	"github.com/tvrmsmith/coding-standards/lint/internal/lintfind"
 )
 
-// Kind is which of lint-changed's ten forms argv named.
+// Kind is which of lint-changed's eleven forms argv named.
 type Kind int
 
 const (
@@ -59,6 +59,9 @@ const (
 	KindLogRun
 	// KindScopeProps makes the .NET props file scope a repository.
 	KindScopeProps
+	// KindTimings turns what one --timings run recorded into a table on
+	// stderr, a trace file and a line in the timings history.
+	KindTimings
 )
 
 // ScopeMode is which base a filter run scopes its findings against.
@@ -92,6 +95,7 @@ type Command struct {
 	Adopted      AdoptedArgs
 	LogRun       LogRunArgs
 	ScopeProps   ScopePropsArgs
+	Timings      TimingsArgs
 }
 
 // Report is one report path and the parser that reads it, paired at parse
@@ -253,6 +257,13 @@ func Parse(args []string) (Command, error) {
 			return Command{}, err
 		}
 		return Command{Kind: KindScopeProps, ScopeProps: sa}, nil
+	}
+	if len(args) > 0 && args[0] == "timings" {
+		ta, err := parseTimings(args[1:])
+		if err != nil {
+			return Command{}, err
+		}
+		return Command{Kind: KindTimings, Timings: ta}, nil
 	}
 	fa, err := parseFilter(args)
 	if err != nil {
@@ -644,6 +655,62 @@ func parseSpend(args []string) (SpendArgs, error) {
 		return SpendArgs{}, &UsageError{Problem: "spend: at least one --waiver is required"}
 	}
 	return sa, nil
+}
+
+// TimingsArgs is argv for the timings form.
+type TimingsArgs struct {
+	// Dir is the directory the dispatcher recorded the run's steps and the
+	// linters' timing sources into.
+	Dir string
+	// Mode is "staged", "since" or "files": the scope the run covered.
+	Mode string
+	// Status is the run's final exit status.
+	Status int
+}
+
+func parseTimings(args []string) (TimingsArgs, error) {
+	var ta TimingsArgs
+	var statusSet bool
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--dir":
+			v, next, err := flagValue(args, i, "--dir")
+			if err != nil {
+				return TimingsArgs{}, err
+			}
+			ta.Dir, i = v, next
+		case "--mode":
+			v, next, err := flagValue(args, i, "--mode")
+			if err != nil {
+				return TimingsArgs{}, err
+			}
+			ta.Mode, i = v, next
+		case "--status":
+			v, next, err := flagValue(args, i, "--status")
+			if err != nil {
+				return TimingsArgs{}, err
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return TimingsArgs{}, &UsageError{Problem: "timings: --status '" + v + "' is not an integer"}
+			}
+			ta.Status, statusSet, i = n, true, next
+		default:
+			return TimingsArgs{}, &UsageError{Problem: "timings: unknown argument '" + args[i] + "'"}
+		}
+	}
+	switch ta.Mode {
+	case "staged", "since", "files":
+	default:
+		return TimingsArgs{}, &UsageError{Problem: "timings: --mode must be one of staged, since, files"}
+	}
+	if !statusSet {
+		return TimingsArgs{}, &UsageError{Problem: "timings: --status is required"}
+	}
+	if ta.Dir == "" {
+		return TimingsArgs{}, &UsageError{Problem: "timings: --dir is required"}
+	}
+	return ta, nil
 }
 
 // flagValue reads the value that follows a flag spelled as two argv

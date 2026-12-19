@@ -9,6 +9,7 @@
 #   mode          --staged, --since or --files
 #   hub           the coding-standards checkout, for the binaries and configs it builds
 #   scratch       a directory that outlives the branch and is removed at exit
+#   timings       1 when this run reports where its time went (--timings), else 0
 #
 # A branch is two functions, `<lang>_owns` and `<lang>_lint`. See lint-changed.sh for the
 # contract. The one rule easy to get wrong: a branch **returns**, it never exits. Three branches
@@ -39,6 +40,13 @@ ref=
 only=
 explicit_files=()
 
+# Off unless asked for, since a branch timing itself runs its linter with extra reporting. The
+# environment variable is for a run nobody passes flags to, the pre-commit hook above all: any
+# value but empty or 0 turns it on.
+timings=0
+case "${TVRMSMITH_LINT_TIMINGS:-0}" in 0|'') ;; *) timings=1 ;; esac
+timings_dir=$scratch/timings
+
 # --files takes every remaining argument, so it has to come last. Saying so is the whole reason
 # this is not just a getopts loop.
 parse_args() {
@@ -48,11 +56,60 @@ parse_args() {
       --since) mode=--since; ref=${2:?--since needs a ref}; shift 2 ;;
       --files) mode=--files; shift; while [ $# -gt 0 ]; do explicit_files+=("$1"); shift; done ;;
       --only) only=${2:?--only needs a language}; shift 2 ;;
+      --timings) timings=1; shift ;;
       -h|--help) usage; exit 0 ;;
       # 1, not 2: nothing was linted, so this is the gate breaking rather than a finding.
       *) echo "lint-changed: unknown argument '$1'" >&2; exit 1 ;;
     esac
   done
+}
+
+# Microseconds since the epoch, for the timing steps. bash 5's EPOCHREALTIME when there is one,
+# its separator stripped whatever the locale makes it; perl otherwise, since bash 3.2 has no clock
+# finer than a second and macOS ships perl.
+timing_now() {
+  [ "$timings" -eq 1 ] || return 0
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    echo "${EPOCHREALTIME//[!0-9]/}"
+  else
+    perl -MTime::HiRes=time -e 'printf("%.0f\n", time() * 1e6)' 2>/dev/null || echo $(($(date +%s) * 1000000))
+  fi
+}
+
+# Records a span from $3, a timing_now reading, to now: $1 the language, $2 the step's name, the
+# language itself for a whole branch or a package, module or project inside it. Tabs and newlines
+# in a name become spaces, since the file is one tab-separated step per line.
+#
+# Called as: timing_step <lang> <name> <start>
+timing_step() {
+  local name=$2
+  [ "$timings" -eq 1 ] && [ -n "$3" ] || return 0
+  name=${name//$'\t'/ }
+  name=${name//$'\n'/ }
+  printf '%s\t%s\t%s\t%s\n' "$1" "$name" "$3" "$(timing_now)" >>"$timings_dir/steps.tsv"
+}
+
+# Hands `lint-changed timings` one file a linter wrote about its own time: $1 its format (eslint,
+# golangci, msbuild), $2 the language, $3 a label for warnings, $4 the file. Format note takes the
+# text of a note in place of a file, for a language that could not break its time down.
+#
+# Called as: timing_source <format> <lang> <label> <file-or-note>
+timing_source() {
+  local label=$3 arg=$4
+  [ "$timings" -eq 1 ] || return 0
+  label=${label//$'\t'/ }
+  arg=${arg//$'\t'/ }
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "${label//$'\n'/ }" "${arg//$'\n'/ }" >>"$timings_dir/sources.tsv"
+}
+
+# The table, the trace and the history line, on stderr after everything else the run printed.
+# Never changes the exit status: the timings describe the run and are not part of its verdict.
+report_timings() {
+  local bin
+  [ "$timings" -eq 1 ] || return 0
+  bin=$(lint_changed_bin) || return 0
+  "$bin" timings --dir "$timings_dir" --mode "${mode#--}" --status "$1" </dev/null >&2
+  return 0
 }
 
 resolve_repo() {
