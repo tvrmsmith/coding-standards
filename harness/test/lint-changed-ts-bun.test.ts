@@ -76,6 +76,12 @@ case "\${STUB_BUN_MODE:-lint}" in
   crash) echo "error: the linter fell over" >&2; exit 2 ;;
 esac
 echo "Linted 1 file [1.00ms]" >&2
+case " $* " in *" --timing "*)
+  echo "  wall: 0.5ms finding files and configs, 0.0ms type checking and linting, 4.0ms linting without types, 0.0ms formatting, 9.5ms total, 4 threads" >&2
+  echo "  all threads: 0.1ms reading, 1.0ms parsing and binding, 3.0ms in rules" >&2
+  echo "  JavaScript: 1 engines loaded 10 modules, 0.1 MB of source, in 2.0ms; peak 40 MB" >&2
+  echo "  fast parser: 1 files" >&2 ;;
+esac
 ${report('bun')}
 exit 1
 `
@@ -105,6 +111,15 @@ function fixture() {
     root,
     repo,
     calls: () => readFileSync(calls, 'utf8').split('\n').filter(Boolean),
+    /** Every line --timings appended to the fixture's timings history, parsed. */
+    timings(): { top: Record<string, { name: string; ms: number }[] | undefined> }[] {
+      const path = join(root, 'state/coding-standards/timings.jsonl')
+      if (!existsSync(path)) return []
+      return readFileSync(path, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    },
     lint(env: Record<string, string | undefined>): Captured {
       const result = spawnSync(script, ['--only', 'ts', '--since', 'HEAD'], {
         cwd: repo,
@@ -199,6 +214,51 @@ describe('TVRMSMITH_TS_LINTER=bun, wired through lint-changed.sh', { skip: noGo 
       assert.equal(status, 1, `stdout:\n${stdout}\nstderr:\n${stderr}`)
       assert.equal(f.calls().length, 1)
       assert.match(stderr, /the linter fell over/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('--timings asks bun for its phases and they reach the breakdown, not stderr', () => {
+    const f = fixture()
+    try {
+      const { status, stdout, stderr } = f.lint({ TVRMSMITH_LINT_TIMINGS: '1' })
+      assert.equal(status, 2, `stdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(f.calls()[0], /^bun lint --no-script --no-type-aware --timing /)
+      assert.doesNotMatch(stderr, /^ {2}(wall|all threads|JavaScript|fast parser):/m)
+      assert.match(stderr, /ts: slowest 7 of 7 bun lint phases/)
+      assert.doesNotMatch(stderr, /older than 9/, 'bun ran the package, so ESLint\'s version says nothing')
+      const [line] = f.timings()
+      assert.deepEqual(
+        line.top['ts/bun']?.map((e) => e.name),
+        ['(not in a named phase)', 'linting without types', 'in rules (threads)'],
+      )
+      assert.equal(line.top.ts, undefined, 'bun gives no per-rule times to list under ts')
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('without --timings bun is not asked for its phases', () => {
+    const f = fixture()
+    try {
+      f.lint({})
+      assert.doesNotMatch(f.calls()[0], /--timing/)
+      assert.equal(f.timings().length, 0)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('--timings on a package ESLint takes over records no bun phases', () => {
+    const f = fixture()
+    try {
+      const { status, stdout, stderr } = f.lint({ TVRMSMITH_LINT_TIMINGS: '1', STUB_BUN_MODE: 'refuse' })
+      assert.equal(status, 2, `stdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stdout, /from eslint$/m)
+      const [line] = f.timings()
+      assert.equal(line.top['ts/bun'], undefined)
+      assert.doesNotMatch(stderr, /bun lint phases/)
     } finally {
       f.cleanup()
     }
@@ -384,6 +444,31 @@ describe('bun lint against ESLint, on the preset’s own cases', { skip: realSki
       })
       assert.deepEqual(wrong, [])
       t.diagnostic(`${files.length} files, ${fromBun.length} findings, identical from both`)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('timing: bun lint --timing still prints the phase lines the breakdown reads', () => {
+    assert.ok(hasBun, `TVRMSMITH_REQUIRE_BUN=1 but no bun 1.5 or later (found: ${bunVersion || 'none'})`)
+    assert.ok(presetInstalled, 'TVRMSMITH_REQUIRE_BUN=1 but packages/eslint-config-tvrmsmith has no node_modules')
+    const root = casePackage(false)
+    try {
+      const file = fileFor('source', 'timing')
+      writeFileSync(join(root, file), preambles.source + 'export const a = 1\n')
+      const timing = join(root, 'phases')
+      const viaBun = run(shim, flags([file]), root, {
+        TVRMSMITH_BUN: bun,
+        TVRMSMITH_BUN_LINT_ESLINT: noFallback(root),
+        TVRMSMITH_BUN_LINT_TIMING: timing,
+      })
+      assert.ok(viaBun.status === 0 || viaBun.status === 1, `bun-lint.sh failed:\n${viaBun.stderr}`)
+      const phases = readFileSync(timing, 'utf8')
+      // The shapes parseBunTiming in lint/cmd/lint-changed/timings.go reads.
+      assert.match(phases, /^ {2}wall: [0-9.]+ms finding files and configs, .*, [0-9.]+ms total, /m)
+      assert.match(phases, /^ {2}all threads: .*[0-9.]+ms in rules$/m)
+      assert.match(phases, /^ {2}JavaScript: .* in [0-9.]+ms/m)
+      assert.doesNotMatch(viaBun.stderr, /wall:/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
