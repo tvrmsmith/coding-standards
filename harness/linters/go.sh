@@ -106,18 +106,17 @@ go_lint() {
     # run almost continuously, which costs more CPU than the default it replaced. go/README.md has
     # the measurements.
     #
-    # GOMAXPROCS=2 unless the caller set GOMAXPROCS, and nice -n 10, because the hook runs beside
-    # whatever else the machine is doing and a cold run takes every core at full priority. Both
-    # spend the same total CPU, spread over longer and at lower priority: a cold package took 4.8 s
-    # wall instead of 3.2 s. The findings are identical; the scheduler decides when the analysis
-    # runs, never what it reads. A caller with cores to spare sets GOMAXPROCS higher.
+    # No GOMAXPROCS cap and no nice, so a run takes every core at full priority and finishes
+    # soonest. Capping it at two cores spent the same total CPU over longer: a cold package took
+    # 4.8 s wall instead of 3.2 s. A caller who wants the lint to yield sets GOMAXPROCS in the
+    # environment, which reaches golangci unchanged.
     #
     # --allow-serial-runners because golangci holds one lock per machine, in the temp directory,
     # and a second run that cannot take it within five seconds exits 3. Two worktrees committing at
     # once is ordinary, and a run that broke fails the gate, so the second run waits for the first
     # instead. Not --allow-parallel-runners: concurrent runs share golangci's cache, which the lock
     # is there to protect.
-    if ! (cd "$module" && GOGC=${GOGC:-200} GOMAXPROCS=${GOMAXPROCS:-2} nice -n 10 "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
+    if ! (cd "$module" && GOGC=${GOGC:-200} "$gcl" run --config "$golangci_config" --path-mode abs --issues-exit-code 0 \
       --allow-serial-runners --show-stats=false --max-issues-per-linter 0 --max-same-issues 0 \
       --output.json.path "$report" "${packages[@]}") </dev/null; then
       status=1
