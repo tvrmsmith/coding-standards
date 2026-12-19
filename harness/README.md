@@ -435,18 +435,18 @@ It is untyped only, and the rest falls back to the package's ESLint by itself:
 
 Evidence, from `test/lint-changed-ts-bun.test.ts`, which runs in CI against the pinned Bun:
 
-1. All 540 untyped preset cases, linted through this layer by both, give the same findings, rule,
-   message, line and column alike, and every case fires and stays quiet where the preset suite
-   says it should.
+1. All 270 untyped preset cases, their 540 samples linted through this layer by both, give the
+   same findings, rule, message, line and column alike, and every case fires and stays quiet where
+   the preset suite says it should.
 2. A typed package's sonarjs cases all still fire with the variable set, because ESLint ran them.
 
 Speed, measured on 4 cores over the 1,924 files of a real repository's shared module through this
 layer: ESLint 31.6s, bun 9.0s, with the same 23,349 findings. A commit of a handful of files
 gains much less, about 1.3s against 1.1s, since loading the config is most of a small run.
 
-Two things it does not carry over. ESLint 9's `--stats` per-rule times have no bun equivalent, so
-`bun-lint.sh` drops the flag and a bun run has no per-rule times. And bun does not show the
-layer's own stderr notes, such as `TVRMSMITH_ESLINT_DEBUG`'s, when the config loads cleanly.
+Two things it does not carry over. Bun 1.5 accepts ESLint 9's `--stats` but reports no per-rule
+times, so a bun run has none. And bun does not show the layer's own stderr notes, such as
+`TVRMSMITH_ESLINT_DEBUG`'s, when the config loads cleanly.
 
 ## Namespacing, and one cosmetic effect
 

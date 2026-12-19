@@ -42,14 +42,6 @@ if [ "$major" -lt 1 ] || { [ "$major" -eq 1 ] && [ "$minor" -lt 5 ]; }; then
   exec "$eslint" "$@"
 fi
 
-# --stats is ESLint 9's per-rule timing, which bun has no equivalent of. Dropping it costs only
-# the per-rule breakdown; the report is the same document either way.
-args=()
-for arg in "$@"; do
-  [ "$arg" = --stats ] && continue
-  args+=("$arg")
-done
-
 # stderr is held until the outcome is known, because the refusal is read from it and must not
 # reach the reader as an error when it is the expected cue. Everything else is replayed, minus
 # bun's one-line summary, which ESLint never prints on success.
@@ -58,7 +50,7 @@ trap 'rm -f "$err"' EXIT
 
 # --no-script so a package's own `lint` script never runs in place of the linter. --no-type-aware
 # so nothing typed runs half-configured, should a config reach bun without going through the layer.
-TVRMSMITH_ESLINT_UNTYPED_ONLY=1 "$bun" lint --no-script --no-type-aware "${args[@]}" 2>"$err"
+TVRMSMITH_ESLINT_UNTYPED_ONLY=1 "$bun" lint --no-script --no-type-aware "$@" 2>"$err"
 status=$?
 
 if [ "$status" -ge 2 ] && grep -qF -- "$refused" "$err"; then

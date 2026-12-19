@@ -17,6 +17,8 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 failed=""
+work=""
+trap 'rm -rf "$work"' EXIT
 
 for version in "$@"; do
   work=$(mktemp -d)

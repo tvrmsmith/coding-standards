@@ -410,7 +410,7 @@ describe('bun lint against ESLint, on the preset’s own cases', { skip: realSki
       assert.ok(viaBun.status === 0 || viaBun.status === 1, `bun-lint.sh failed:\n${viaBun.stderr}`)
       assert.deepEqual(findings(viaBun.results, root), findings(eslint.results, root))
 
-      const fired = new Set(eslint.results.flatMap((r) => r.messages.map((m) => m.ruleId)))
+      const fired = new Set(viaBun.results.flatMap((r) => r.messages.map((m) => m.ruleId)))
       const missing = sonar.map(({ c }) => layered(c.rule)).filter((rule) => !fired.has(rule))
       assert.deepEqual(missing, [], 'every typed sonarjs case fires through the bun path')
     } finally {
