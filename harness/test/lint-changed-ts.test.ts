@@ -47,13 +47,17 @@ function git(cwd: string, ...args: string[]) {
  * ESLint's `--format json` shape and exits the way ESLint does: 1 when it reported an error, 0
  * otherwise, and `STUB_EXIT` for a run that never got as far as linting.
  *
- * Two couplings are deliberate, because pinning what ts.sh passes is half of what these cases are
+ * Three couplings are deliberate, because pinning what ts.sh passes is half of what these cases are
  * for. `filePath` is absolute under `$PWD`, which is the package ts.sh runs ESLint from and the
- * form real ESLint reports. And `STUB_IGNORED` reproduces the ignored-file warning verbatim unless
+ * form real ESLint reports. `STUB_IGNORED` reproduces the ignored-file warning verbatim unless
  * `--no-warn-ignored` is in argv, so a branch that stopped passing the flag fails TS7 rather than
- * quietly blocking every commit that touches an ignored file.
+ * quietly blocking every commit that touches an ignored file. And `--stats` adds ESLint 9's per-rule
+ * times to each result, and is refused as ESLint 8 refuses it when the installed
+ * node_modules/eslint is older than 9 or absent, so a run that passed it to the wrong ESLint, or
+ * passed it without --timings, loses its verdict.
  */
 const stubSource = `#!/usr/bin/env node
+import { readFileSync } from 'node:fs'
 const argv = process.argv.slice(2)
 const exit = Number(process.env.STUB_EXIT ?? 0)
 if (exit !== 0) process.exit(exit)
@@ -70,6 +74,19 @@ const line = Number(process.env.STUB_LINE ?? 3)
 const severity = Number(process.env.STUB_SEVERITY ?? 2)
 const ignored = process.env.STUB_IGNORED
 const noWarnIgnored = argv.includes('--no-warn-ignored')
+
+// --stats arrived in ESLint 9, and ESLint 8 refuses it as an unknown option, exiting 2.
+const stats = argv.includes('--stats')
+if (stats) {
+  let major = 0
+  try {
+    major = Number(JSON.parse(readFileSync(new URL('../eslint/package.json', import.meta.url), 'utf8')).version.split('.')[0])
+  } catch {}
+  if (major < 9) {
+    process.stderr.write("Invalid option '--stats' - perhaps you meant '-c'?\\n")
+    process.exit(2)
+  }
+}
 
 const results = []
 for (const file of files) {
@@ -101,6 +118,7 @@ for (const file of files) {
       endColumn: 8,
     }],
     suppressedMessages: [],
+    ...(stats && { stats: { times: { passes: [{ parse: { total: 4 }, rules: { 'no-unused-vars': { total: 2 } }, fix: { total: 0 } }] }, fixPasses: 0 } }),
   })
 }
 
@@ -145,6 +163,12 @@ function installStub(dir: string) {
 /** Touch line 3, the line the stub's default position falls on. */
 function touchLineThree(repo: string, file = 'src/a.js') {
   writeFileSync(join(repo, file), 'export const a = 1\nexport const b = 2\nconst x = 4\n')
+}
+
+/** Installs the ESLint version ts.sh reads its major from, laid out as npm writes it: one key a line. */
+function eslintVersion(repo: string, version: string) {
+  mkdirSync(join(repo, 'node_modules/eslint'), { recursive: true })
+  writeFileSync(join(repo, 'node_modules/eslint/package.json'), `${JSON.stringify({ name: 'eslint', version }, null, 2)}\n`)
 }
 
 type Fixture = ReturnType<typeof fixture>
@@ -443,6 +467,63 @@ test('a changed file in a repo with no ESLint config appends no line', { skip },
     const { status, stdout, stderr } = lint(f.repo, f)
     assert.equal(status, 0, `expected a pass with nothing linted\nstdout:\n${stdout}\nstderr:\n${stderr}`)
     assert.deepEqual(runLog(f), [])
+  } finally {
+    f.cleanup()
+  }
+})
+
+type TimingsLine = { status: number; top: Record<string, { name: string; ms: number }[]> }
+
+/** Every line --timings has appended to the fixture's timings history, parsed. */
+function timingsHistory(f: Fixture): TimingsLine[] {
+  const path = join(f.root, 'state/coding-standards/timings.jsonl')
+  return existsSync(path)
+    ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    : []
+}
+
+test('--timings hands ESLint 9 --stats and its rule times reach the breakdown', { skip }, () => {
+  const f = fixture()
+  try {
+    eslintVersion(f.repo, '9.39.5')
+    touchLineThree(f.repo)
+
+    const { status, stdout, stderr } = lint(f.repo, f, { args: ['--timings', '--since', 'HEAD'] })
+    assert.equal(status, 2, `expected the finding to still block\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    assert.equal(stdout.trimEnd().split('\n').length, 1, `expected one porcelain line, got:\n${stdout}`)
+    const [line] = timingsHistory(f)
+    assert.deepEqual(line.top.ts.map((t) => t.name).sort(), ['(parse)', 'no-unused-vars'])
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('--timings leaves an ESLint 8 package its verdict and gives it a note instead of rule times', { skip }, () => {
+  const f = fixture()
+  try {
+    eslintVersion(f.repo, '8.57.1')
+    touchLineThree(f.repo)
+
+    const { status, stdout, stderr } = lint(f.repo, f, { args: ['--timings', '--since', 'HEAD'] })
+    assert.equal(status, 2, `expected the finding to still block\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    assert.match(stderr, /older than 9/)
+    const [line] = timingsHistory(f)
+    assert.equal(line.top?.ts, undefined)
+  } finally {
+    f.cleanup()
+  }
+})
+
+// The ESLint 8 stub refuses --stats, so a verdict here proves it was never passed.
+test('without --timings ESLint is not handed --stats', { skip }, () => {
+  const f = fixture()
+  try {
+    eslintVersion(f.repo, '8.57.1')
+    touchLineThree(f.repo)
+
+    const { status, stdout, stderr } = lint(f.repo, f)
+    assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+    assert.equal(timingsHistory(f).length, 0)
   } finally {
     f.cleanup()
   }
