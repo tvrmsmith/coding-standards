@@ -45,7 +45,7 @@ _ts_eslint_major() {
 ts_lint() {
   local file pkg eslint_dir eslint_bin status=0 present=() batch=()
   local report reports=() groups=$scratch/ts-owners
-  local report_dir=$scratch/ts-reports package_count=0 stats=() started major
+  local report_dir=$scratch/ts-reports package_count=0 stats=() old_eslint started major
 
   # 1, not 2: nothing was linted, so this is the gate breaking rather than a surviving finding.
   if [ ! -f "$layer" ]; then
@@ -102,14 +102,15 @@ ts_lint() {
 
     # With --timings, ESLint 9 adds each rule's time per file to the same JSON report, which the
     # filter reads past. Not TIMING=1, which prints its table on stdout, inside the report.
-    stats=()
+    # bun lint has no per-rule times, only phases, which bun-lint.sh writes here when bun ran the
+    # package. A package it hands to ESLint leaves the file empty and keeps its --stats.
+    unset TVRMSMITH_BUN_LINT_TIMING
+    [ "$timings" -eq 1 ] && [ "$ts_linter" = bun ] && export TVRMSMITH_BUN_LINT_TIMING=$report_dir/$package_count.timing
+
+    stats=() old_eslint=0
     if [ "$timings" -eq 1 ]; then
       major=$(_ts_eslint_major "$repo_root/$eslint_dir")
-      if [ "${major:-0}" -ge 9 ]; then
-        stats=(--stats)
-      else
-        timing_source note ts "$pkg" "$pkg has no per-rule times: its ESLint is older than 9, which added --stats"
-      fi
+      if [ "${major:-0}" -ge 9 ]; then stats=(--stats); else old_eslint=1; fi
     fi
     started=$(timing_now)
 
@@ -151,6 +152,12 @@ ts_lint() {
     esac
     timing_step ts "ts $pkg" "$started"
     [ ${#stats[@]} -eq 0 ] || [ ! -s "$report" ] || timing_source eslint ts "$pkg" "$report"
+    if [ -n "${TVRMSMITH_BUN_LINT_TIMING:-}" ] && [ -s "$TVRMSMITH_BUN_LINT_TIMING" ]; then
+      timing_source bun ts "$pkg" "$TVRMSMITH_BUN_LINT_TIMING"
+    elif [ "$old_eslint" -eq 1 ]; then
+      # Only once ESLint, not bun, is known to have run the package does its version matter.
+      timing_source note ts "$pkg" "$pkg has no per-rule times: its ESLint is older than 9, which added --stats"
+    fi
   done <"$groups"
 
   # Every package that did produce a report still hands it on, beside a 1 for the one that blew

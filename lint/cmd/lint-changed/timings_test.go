@@ -95,6 +95,39 @@ func TestParseMSBuildAnalyzersSkipsAssembliesAndGenerators(t *testing.T) {
 	assertSums(t, b.sums, want)
 }
 
+// bun lint --timing's block from a Bun 1.5.0 run over ten files through the
+// harness layer, after the summary line bun-lint.sh keeps out of it.
+const bunTimingBlock = `  wall: 1.4ms finding files and configs, 0.2ms type checking and linting, 801.5ms linting without types, 0.7ms formatting, 2845.8ms total, 4 threads
+  all threads: 0.2ms reading, 1.2ms parsing and binding, 765.6ms in rules
+  JavaScript: 1 engines loaded 896 modules, 15.8 MB of source, in 141.7ms; peak 143 MB
+  fast parser: 10 files
+  linted without the name filter: 0 files
+  linted with types: 0 files
+`
+
+func TestParseBunTimingSumsPhasesOverRuns(t *testing.T) {
+	var b timingBreakdown
+	parseBunTiming([]byte(bunTimingBlock+bunTimingBlock), &b)
+	want := map[string]int64{
+		"finding files and configs":     2 * 1400,
+		"type checking and linting":     2 * 200,
+		"linting without types":         2 * 801500,
+		"formatting":                    2 * 700,
+		"(not in a named phase)":        2 * (2845800 - 1400 - 200 - 801500 - 700),
+		"reading (threads)":             2 * 200,
+		"parsing and binding (threads)": 2 * 1200,
+		"in rules (threads)":            2 * 765600,
+		"(loading JavaScript plugins)":  2 * 141700,
+	}
+	assertSums(t, b.sums, want)
+}
+
+func TestParseBunTimingSkipsZeroPhasesAndOtherLines(t *testing.T) {
+	var b timingBreakdown
+	parseBunTiming([]byte("Linted 1 file [2.23ms]\n  wall: 0.3ms finding files and configs, 0.0ms formatting, 0.3ms total, 4 threads\n  JavaScript: 0 engines loaded 0 modules, 0.0 MB of source, in 0.0ms\n"), &b)
+	assertSums(t, b.sums, map[string]int64{"finding files and configs": 300})
+}
+
 func TestBuildTraceIsChromeTraceEventFormat(t *testing.T) {
 	steps := []timingStep{
 		{Lang: "ts", Name: "ts", Start: 1_000_000, End: 1_400_000},
@@ -199,6 +232,45 @@ func TestRunTimingsWritesTraceAndHistory(t *testing.T) {
 	}
 	if line.TotalMS != 2.5 || line.StepsMS["ts"] != 2 || line.Top["ts"][0].Name != "no-var" || line.Mode != "staged" {
 		t.Fatalf("history line = %+v", line)
+	}
+}
+
+func TestRunTimingsKeepsBunPhasesApartFromESLintRules(t *testing.T) {
+	pinGitEnv(t)
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	dir := t.TempDir()
+	report := filepath.Join(dir, "1.json")
+	writeFile(t, report, `[{"stats":{"times":{"passes":[{"parse":{"total":1},"rules":{"no-var":{"total":2}}}]}}}]`)
+	phases := filepath.Join(dir, "2.timing")
+	writeFile(t, phases, bunTimingBlock)
+	writeFile(t, filepath.Join(dir, "steps.tsv"), "ts\tts\t100\t3000100\n")
+	writeFile(t, filepath.Join(dir, "sources.tsv"), "bun\tts\tpkg-b\t"+phases+"\neslint\tts\tpkg-a\t"+report+"\n")
+
+	var stderr bytes.Buffer
+	if code := runTimings(TimingsArgs{Dir: dir, Mode: "staged"}, nil, &stderr); code != 0 {
+		t.Fatalf("exit %d, stderr:\n%s", code, stderr.String())
+	}
+	out := stderr.String()
+	rules := strings.Index(out, "ts: slowest 2 of 2 rules")
+	bun := strings.Index(out, "ts: slowest 9 of 9 bun lint phases")
+	if rules < 0 || bun < rules {
+		t.Fatalf("want the rules table, then the bun phases table:\n%s", out)
+	}
+	if !strings.Contains(out[bun:], "2.04s  (not in a named phase)") || strings.Contains(out[bun:], "no-var") {
+		t.Fatalf("bun table mixed up:\n%s", out[bun:])
+	}
+
+	history, err := os.ReadFile(filepath.Join(state, "coding-standards", "timings.jsonl")) //nolint:gosec // G304: the test's own temp state directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line timingsHistoryLine
+	if err := json.Unmarshal(history, &line); err != nil {
+		t.Fatal(err)
+	}
+	if line.Top["ts"][0].Name != "no-var" || line.Top["ts/bun"][0].Name != "(not in a named phase)" {
+		t.Fatalf("history top = %+v", line.Top)
 	}
 }
 
