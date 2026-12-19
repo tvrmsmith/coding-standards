@@ -230,7 +230,7 @@ describe('TVRMSMITH_TS_LINTER=bun, wired through lint-changed.sh', { skip: noGo 
       assert.doesNotMatch(stderr, /older than 9/, 'bun ran the package, so ESLint\'s version says nothing')
       const [line] = f.timings()
       assert.deepEqual(
-        line.top['ts/bun'].map((e) => e.name),
+        line.top['ts/bun']?.map((e) => e.name),
         ['(not in a named phase)', 'linting without types', 'in rules (threads)'],
       )
       assert.equal(line.top.ts, undefined, 'bun gives no per-rule times to list under ts')
