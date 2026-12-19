@@ -105,7 +105,8 @@ export default [
 ## Test
 
 ```bash
-pnpm test
+pnpm test           # bun check, then bun test: needs the Bun in .bun-version
+pnpm run test:node  # tsc and node --test, the same suite without Bun
 ```
 
 `RuleTester`, one case per shape. The **valid** cases carry the weight: they are the

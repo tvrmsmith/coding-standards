@@ -236,4 +236,15 @@ if (debug) {
   console.error(`[tvrmsmith] typed layer: ${useTyped ? 'on' : 'off'} (${why})`)
 }
 
+/**
+ * Set by linters/bun-lint.sh, whose linter skips typed rules without a word: 28 sonarjs rules
+ * report nothing and 4 jest rules refuse to run. A package that lints with types, through this
+ * layer or through its own rules, has to go to ESLint, so the run stops here at config load and
+ * the script reads this exact message as its cue to hand the files to ESLint. A quiet untyped run
+ * would be a false clean.
+ */
+if (process.env.TVRMSMITH_ESLINT_UNTYPED_ONLY === '1' && (useTyped || packageProvidesTypeInfo(packageConfig))) {
+  throw new Error(`[tvrmsmith] untyped-only run refused: ${cwd} lints with type information`)
+}
+
 export default [...packageConfig, ...namespacePreset(useTyped ? [...tvrmsmith, ...typed] : tvrmsmith)]

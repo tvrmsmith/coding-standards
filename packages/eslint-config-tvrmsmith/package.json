@@ -25,9 +25,11 @@
     "README.md"
   ],
   "scripts": {
-    "test": "tsc -p . && node --test test/*.test.ts",
-    "typecheck": "tsc -p .",
-    "measure": "node measure.ts"
+    "test": "bun check && bun test ./test/*.test.ts",
+    "typecheck": "bun check",
+    "measure": "node measure.ts",
+    "test:node": "tsc -p . && node --test test/*.test.ts",
+    "typecheck:tsc": "tsc -p ."
   },
   "peerDependencies": {
     "eslint": ">=8.57.0"
