@@ -386,6 +386,7 @@ git commit --no-verify               # skip all hooks
 TVRMSMITH_ESLINT_DEBUG=1 …           # print which branch of the wrapper ran, and the typed decision
 TVRMSMITH_TYPED_LINT=0 …             # force the type-aware layer off for this run
 TVRMSMITH_TYPED_LINT=1 …             # force it on
+TVRMSMITH_TS_LINTER=bun …            # lint untyped TypeScript packages with Bun 1.5's linter
 TVRMSMITH_REGISTRY_KEY=/path/to/repo # answer the adoption question for a caller the lookup gets wrong
 ~/.config/coding-standards/lint-changed.sh --since main
 ```
@@ -415,6 +416,37 @@ adds them only where the package's own config already sets `parserOptions.projec
 configuring typed linting for itself, which is work it wants anyway; nothing here needs touching.
 `TVRMSMITH_TYPED_LINT` overrides the detector in either direction, which is how you try the layer
 on a package before committing to it.
+
+## Bun's linter, opt-in
+
+`TVRMSMITH_TS_LINTER=bun` runs each untyped TypeScript package through `bun lint` instead of its
+own ESLint. Bun 1.5's linter reads the same flat config, this layer included, so nothing else
+changes: the same report reaches the same filter. Set it in the shell the hook runs from, for
+example in your shell profile. ESLint stays the default.
+
+It is untyped only, and the rest falls back to the package's ESLint by itself:
+
+1. A package that lints with type information goes to ESLint. On the typed layer Bun 1.5's linter
+   lets 28 sonarjs rules report nothing and refuses 4 jest rules, so a bun run there would be a
+   false clean. The layer refuses to load under bun in such a package, and `linters/bun-lint.sh`
+   reads that refusal as its cue.
+2. No bun, or a bun older than 1.5, goes to ESLint with a one-line note on stderr.
+3. A bun run that fails any other way breaks the gate, exactly as a broken ESLint run does.
+
+Evidence, from `test/lint-changed-ts-bun.test.ts`, which runs in CI against the pinned Bun:
+
+1. All 270 untyped preset cases, their 540 samples linted through this layer by both, give the
+   same findings, rule, message, line and column alike, and every case fires and stays quiet where
+   the preset suite says it should.
+2. A typed package's sonarjs cases all still fire with the variable set, because ESLint ran them.
+
+Speed, measured on 4 cores over the 1,924 files of a real repository's shared module through this
+layer: ESLint 31.6s, bun 9.0s, with the same 23,349 findings. A commit of a handful of files
+gains much less, about 1.3s against 1.1s, since loading the config is most of a small run.
+
+Two things it does not carry over. Bun 1.5 accepts ESLint 9's `--stats` but reports no per-rule
+times, so a bun run has none. And bun does not show the layer's own stderr notes, such as
+`TVRMSMITH_ESLINT_DEBUG`'s, when the config loads cleanly.
 
 ## Namespacing, and one cosmetic effect
 
