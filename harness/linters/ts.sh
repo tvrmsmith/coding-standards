@@ -45,7 +45,7 @@ _ts_eslint_major() {
 ts_lint() {
   local file pkg eslint_dir eslint_bin status=0 present=() batch=()
   local report reports=() groups=$scratch/ts-owners
-  local report_dir=$scratch/ts-reports package_count=0 stats=() started major
+  local report_dir=$scratch/ts-reports package_count=0 stats=() old_eslint started major
 
   # 1, not 2: nothing was linted, so this is the gate breaking rather than a surviving finding.
   if [ ! -f "$layer" ]; then

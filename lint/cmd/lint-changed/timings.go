@@ -77,7 +77,7 @@ var timingFormats = map[string]struct{ unit, about, history string }{
 	"eslint":   {"rules", "ESLint --stats, summed over every file linted; (parse) is parsing time", ""},
 	"golangci": {"analyzers", "golangci-lint -v, summed over its parallel workers; it prints only its 10 slowest per module; (load packages) is package loading", ""},
 	"msbuild":  {"analyzers", "Roslyn ReportAnalyzer, summed; analyzers run in parallel, so the sum can pass the wall time", ""},
-	"bun":      {"bun lint phases", "bun lint --timing, summed over every package it linted; it has no per-rule times. A (threads) phase is summed over its threads and falls inside the wall phases", "bun"},
+	"bun":      {"bun lint phases", "bun lint --timing, summed over every package it linted; it has no per-rule times. (threads) phases are summed over its threads; they and (loading JavaScript plugins) fall inside the wall phases", "bun"},
 }
 
 // historyKey is the key a breakdown's top entries go under in timings.jsonl.
@@ -386,7 +386,7 @@ var (
 // wall entries add up to bun's own total. The all-threads phases are summed
 // over bun's threads and overlap the wall phases, so they carry a (threads)
 // suffix. (loading JavaScript plugins) is the time bun's JavaScript engines
-// spent loading the config's plugins.
+// spent loading the config's plugins, which overlaps the wall phases too.
 func parseBunTiming(body []byte, b *timingBreakdown) {
 	sc := bufio.NewScanner(bytes.NewReader(body))
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
