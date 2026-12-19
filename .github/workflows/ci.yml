@@ -260,6 +260,13 @@ jobs:
           cache-dependency-path: |
             harness/pnpm-lock.yaml
             packages/*/pnpm-lock.yaml
+      # Bun 1.5 checks the types (`bun check`, TypeScript 7.1), runs the plugin,
+      # preset and guidance-ab suites (`bun test`), and is the linter the
+      # harness's opt-in path and parity test run. The version lives in
+      # .bun-version so a developer's machine reads the same pin.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
 
       # There is no pnpm workspace: each project carries its own lockfile and
       # installs independently. harness depends on eslint-config-tvrmsmith
@@ -284,13 +291,56 @@ jobs:
       - run: pnpm test
         working-directory: packages/eslint-config-tvrmsmith
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      # The harness suite stays on `node --test`: under `bun test` it ran
+      # slower (217s against 158s) and its spawned hooks hit bun's per-test
+      # timeout. TVRMSMITH_REQUIRE_BUN turns a skipped bun parity case into a
+      # failure, so the comparison against ESLint cannot quietly stop running.
       - run: pnpm test
         working-directory: harness
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          TVRMSMITH_REQUIRE_BUN: "1"
       # guidance-ab has no dependencies, so it needs no install and runs on its own.
       - run: pnpm test
         working-directory: experiments/guidance-ab
         if: ${{ !cancelled() }}
+
+      # `bun check` is TypeScript 7.1. typescript-eslint accepts only up to 6.0,
+      # so the repository keeps TypeScript 6.0 for the linters, and these keep
+      # the sources compiling under it too: a consumer on 6.0 reads them as
+      # they are, with no build step in between.
+      - run: pnpm run typecheck:tsc
+        working-directory: packages/eslint-plugin-tvrmsmith
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: pnpm run typecheck:tsc
+        working-directory: packages/eslint-config-tvrmsmith
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: pnpm run typecheck:tsc
+        working-directory: harness
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+
+  typescript:
+    name: preset on typescript ${{ matrix.typescript }}
+    runs-on: ubuntu-latest
+    strategy:
+      # Each version is its own answer, so one failing must not cancel the rest.
+      fail-fast: false
+      matrix:
+        # 5.0 is the floor: eslint-plugin-sonarjs needs 5 or later. 6.0 is the
+        # ceiling: typescript-eslint accepts below 6.1. The two between are
+        # the oldest line still common and the last 5.x.
+        typescript: ["5.0.4", "5.4.5", "5.9.3", "6.0.3"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: packages/eslint-config-tvrmsmith/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: packages/*/pnpm-lock.yaml
+      - run: packages/test-on-typescript.sh "${{ matrix.typescript }}"
 
   wiring:
     name: every suite is wired in

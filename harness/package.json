@@ -10,8 +10,9 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "tsc -p . && node --test test/*.test.ts",
-    "typecheck": "tsc -p ."
+    "test": "bun check && node --test test/*.test.ts",
+    "typecheck": "bun check",
+    "typecheck:tsc": "tsc -p ."
   },
   "dependencies": {
     "@eslint/eslintrc": "^3.3.7",
