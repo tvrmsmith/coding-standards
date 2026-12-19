@@ -35,14 +35,17 @@ type timingItem struct {
 	Micros int64
 }
 
-// timingBreakdown is what one language's tool reported about where its time
-// went, summed over every source the run recorded for that language.
+// timingBreakdown is what one tool reported about where a language's time
+// went, summed over every source of that format the run recorded for it. A
+// language has one per format, since a TypeScript run can mix packages ESLint
+// timed by rule with packages bun lint timed by phase.
 type timingBreakdown struct {
-	Lang  string
-	Unit  string
-	About string
-	Notes []string
-	sums  map[string]int64
+	Lang   string
+	Format string
+	Unit   string
+	About  string
+	Notes  []string
+	sums   map[string]int64
 }
 
 func (b *timingBreakdown) add(name string, micros int64) {
@@ -67,11 +70,50 @@ func (b *timingBreakdown) items() []timingItem {
 	return out
 }
 
-// timingFormats is how each source format is labelled in the table.
-var timingFormats = map[string]struct{ unit, about string }{
-	"eslint":   {"rules", "ESLint --stats, summed over every file linted; (parse) is parsing time"},
-	"golangci": {"analyzers", "golangci-lint -v, summed over its parallel workers; it prints only its 10 slowest per module; (load packages) is package loading"},
-	"msbuild":  {"analyzers", "Roslyn ReportAnalyzer, summed; analyzers run in parallel, so the sum can pass the wall time"},
+// timingFormats is how each source format is labelled in the table. history
+// names the format's top entries in timings.jsonl: empty for a language's own
+// linter, which keeps the bare language as its key.
+var timingFormats = map[string]struct{ unit, about, history string }{
+	"eslint":   {"rules", "ESLint --stats, summed over every file linted; (parse) is parsing time", ""},
+	"golangci": {"analyzers", "golangci-lint -v, summed over its parallel workers; it prints only its 10 slowest per module; (load packages) is package loading", ""},
+	"msbuild":  {"analyzers", "Roslyn ReportAnalyzer, summed; analyzers run in parallel, so the sum can pass the wall time", ""},
+	"bun":      {"bun lint phases", "bun lint --timing, summed over every package it linted; it has no per-rule times. A (threads) phase is summed over its threads and falls inside the wall phases", "bun"},
+}
+
+// historyKey is the key a breakdown's top entries go under in timings.jsonl.
+func (b *timingBreakdown) historyKey() string {
+	if suffix := timingFormats[b.Format].history; suffix != "" {
+		return b.Lang + "/" + suffix
+	}
+	return b.Lang
+}
+
+// langBreakdowns is every breakdown recorded for lang in a fixed order: its
+// notes, then its own linter's, then any other format's, such as bun's.
+func langBreakdowns(breakdowns map[string]*timingBreakdown, lang string) []*timingBreakdown {
+	var out []*timingBreakdown
+	for _, b := range breakdowns {
+		if b.Lang == lang {
+			out = append(out, b)
+		}
+	}
+	rank := func(b *timingBreakdown) int {
+		switch {
+		case b.Format == "note":
+			return 0
+		case timingFormats[b.Format].history == "":
+			return 1
+		default:
+			return 2
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if ri, rj := rank(out[i]), rank(out[j]); ri != rj {
+			return ri < rj
+		}
+		return out[i].Format < out[j].Format
+	})
+	return out
 }
 
 // runTimings reads what one --timings run recorded, prints the table to
@@ -163,10 +205,11 @@ func readTimingSources(path string) (map[string]*timingBreakdown, []string) {
 			continue
 		}
 		format, lang, label, arg := f[0], f[1], f[2], f[3]
-		b := out[lang]
+		key := lang + "\t" + format
+		b := out[key]
 		if b == nil {
-			b = &timingBreakdown{Lang: lang}
-			out[lang] = b
+			b = &timingBreakdown{Lang: lang, Format: format}
+			out[key] = b
 		}
 		if format == "note" {
 			b.Notes = append(b.Notes, arg)
@@ -197,6 +240,8 @@ func parseTimingSource(format, path string, b *timingBreakdown) error {
 		parseGolangciStages(body, b)
 	case "msbuild":
 		parseMSBuildAnalyzers(body, b)
+	case "bun":
+		parseBunTiming(body, b)
 	}
 	return nil
 }
@@ -328,6 +373,70 @@ func shortAnalyzerName(full string) string {
 	return typ
 }
 
+var (
+	bunWall    = regexp.MustCompile(`^\s*wall: (.*)$`)
+	bunThreads = regexp.MustCompile(`^\s*all threads: (.*)$`)
+	bunJS      = regexp.MustCompile(`^\s*JavaScript: .* in ([0-9.]+)ms`)
+	bunPhase   = regexp.MustCompile(`^([0-9.]+)ms (.+)$`)
+)
+
+// parseBunTiming reads the phase lines bun lint --timing prints after its
+// summary, one block per run. The wall phases are kept as they are, and
+// whatever of the total they leave out becomes (not in a named phase), so the
+// wall entries add up to bun's own total. The all-threads phases are summed
+// over bun's threads and overlap the wall phases, so they carry a (threads)
+// suffix. (loading JavaScript plugins) is the time bun's JavaScript engines
+// spent loading the config's plugins.
+func parseBunTiming(body []byte, b *timingBreakdown) {
+	sc := bufio.NewScanner(bytes.NewReader(body))
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		if m := bunWall.FindStringSubmatch(line); m != nil {
+			var named, total int64
+			for _, part := range strings.Split(m[1], ", ") {
+				p := bunPhase.FindStringSubmatch(part)
+				if p == nil {
+					continue
+				}
+				ms, err := strconv.ParseFloat(p[1], 64)
+				if err != nil {
+					continue
+				}
+				if p[2] == "total" {
+					total = msToMicros(ms)
+					continue
+				}
+				named += msToMicros(ms)
+				if ms > 0 {
+					b.add(p[2], msToMicros(ms))
+				}
+			}
+			if total > named {
+				b.add("(not in a named phase)", total-named)
+			}
+			continue
+		}
+		if m := bunThreads.FindStringSubmatch(line); m != nil {
+			for _, part := range strings.Split(m[1], ", ") {
+				p := bunPhase.FindStringSubmatch(part)
+				if p == nil {
+					continue
+				}
+				if ms, err := strconv.ParseFloat(p[1], 64); err == nil && ms > 0 {
+					b.add(p[2]+" (threads)", msToMicros(ms))
+				}
+			}
+			continue
+		}
+		if m := bunJS.FindStringSubmatch(line); m != nil {
+			if ms, err := strconv.ParseFloat(m[1], 64); err == nil && ms > 0 {
+				b.add("(loading JavaScript plugins)", msToMicros(ms))
+			}
+		}
+	}
+}
+
 // langSteps is the whole-branch steps, in the order they ran.
 func langSteps(steps []timingStep) []timingStep {
 	var out []timingStep
@@ -360,21 +469,19 @@ func printTimings(w io.Writer, steps []timingStep, breakdowns map[string]*timing
 	_, _ = fmt.Fprintf(w, "  %-8s %9s\n", "total", formatMicros(last-first))
 
 	for _, s := range top {
-		b := breakdowns[s.Lang]
-		if b == nil {
-			continue
-		}
-		for _, n := range b.Notes {
-			_, _ = fmt.Fprintf(w, "\n%s: %s\n", s.Lang, n)
-		}
-		items := b.items()
-		if len(items) == 0 {
-			continue
-		}
-		shown := items[:min(timingsTop, len(items))]
-		_, _ = fmt.Fprintf(w, "\n%s: slowest %d of %d %s (%s)\n", s.Lang, len(shown), len(items), b.Unit, b.About)
-		for _, it := range shown {
-			_, _ = fmt.Fprintf(w, "  %9s  %s\n", formatMicros(it.Micros), it.Name)
+		for _, b := range langBreakdowns(breakdowns, s.Lang) {
+			for _, n := range b.Notes {
+				_, _ = fmt.Fprintf(w, "\n%s: %s\n", s.Lang, n)
+			}
+			items := b.items()
+			if len(items) == 0 {
+				continue
+			}
+			shown := items[:min(timingsTop, len(items))]
+			_, _ = fmt.Fprintf(w, "\n%s: slowest %d of %d %s (%s)\n", s.Lang, len(shown), len(items), b.Unit, b.About)
+			for _, it := range shown {
+				_, _ = fmt.Fprintf(w, "  %9s  %s\n", formatMicros(it.Micros), it.Name)
+			}
 		}
 	}
 	_, _ = fmt.Fprintln(w)
@@ -418,23 +525,24 @@ func buildTrace(steps []timingStep, breakdowns map[string]*timingBreakdown, meta
 	}
 	tid := 1
 	for _, s := range top {
-		b := breakdowns[s.Lang]
-		if b == nil || len(b.sums) == 0 {
-			continue
-		}
-		tid++
-		events = append(events,
-			meta1("thread_name", tid, map[string]any{"name": s.Lang + " " + b.Unit + " (summed, not a timeline)"}),
-			meta1("thread_sort_index", tid, map[string]any{"sort_index": tid}),
-		)
-		at := s.Start - origin
-		for _, it := range b.items() {
-			dur := it.Micros
-			events = append(events, traceEvent{
-				Name: it.Name, Cat: s.Lang, Ph: "X", TS: at, Dur: &dur, PID: 1, TID: tid,
-				Args: map[string]any{"ms": float64(dur) / 1000},
-			})
-			at += dur
+		for _, b := range langBreakdowns(breakdowns, s.Lang) {
+			if len(b.sums) == 0 {
+				continue
+			}
+			tid++
+			events = append(events,
+				meta1("thread_name", tid, map[string]any{"name": s.Lang + " " + b.Unit + " (summed, not a timeline)"}),
+				meta1("thread_sort_index", tid, map[string]any{"sort_index": tid}),
+			)
+			at := s.Start - origin
+			for _, it := range b.items() {
+				dur := it.Micros
+				events = append(events, traceEvent{
+					Name: it.Name, Cat: s.Lang, Ph: "X", TS: at, Dur: &dur, PID: 1, TID: tid,
+					Args: map[string]any{"ms": float64(dur) / 1000},
+				})
+				at += dur
+			}
 		}
 	}
 	return json.MarshalIndent(map[string]any{
@@ -479,13 +587,12 @@ func historyLine(now time.Time, repo, branch, head string, ta TimingsArgs, trace
 	}
 	for _, s := range top {
 		line.StepsMS[s.Lang] = microsToMS(s.End - s.Start)
-		b := breakdowns[s.Lang]
-		if b == nil {
-			continue
-		}
-		items := b.items()
-		for _, it := range items[:min(3, len(items))] {
-			line.Top[s.Lang] = append(line.Top[s.Lang], timingsTopMS{Name: it.Name, MS: microsToMS(it.Micros)})
+		for _, b := range langBreakdowns(breakdowns, s.Lang) {
+			items := b.items()
+			for _, it := range items[:min(3, len(items))] {
+				key := b.historyKey()
+				line.Top[key] = append(line.Top[key], timingsTopMS{Name: it.Name, MS: microsToMS(it.Micros)})
+			}
 		}
 	}
 	return line

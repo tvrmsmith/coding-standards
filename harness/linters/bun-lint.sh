@@ -18,10 +18,18 @@
 # against: falling back costs time, never a finding.
 #
 # Called as: bun-lint.sh <the arguments ts.sh gives ESLint>
-# Reads: TVRMSMITH_BUN_LINT_ESLINT, the package's own ESLint; TVRMSMITH_BUN, the bun to run.
+# Reads: TVRMSMITH_BUN_LINT_ESLINT, the package's own ESLint; TVRMSMITH_BUN, the bun to run;
+# TVRMSMITH_BUN_LINT_TIMING, set under --timings, the file to write bun's --timing phases to.
 
 eslint=${TVRMSMITH_BUN_LINT_ESLINT:?bun-lint.sh needs TVRMSMITH_BUN_LINT_ESLINT, the ESLint to fall back to}
 bun=${TVRMSMITH_BUN:-bun}
+timing=${TVRMSMITH_BUN_LINT_TIMING:-}
+
+# Emptied first, so a run that falls back to ESLint leaves no phases behind for ts.sh to read.
+[ -z "$timing" ] || : >"$timing"
+
+# The lines `bun lint --timing` prints under its summary, one phase breakdown per run.
+timing_lines='^  (wall|all threads|JavaScript|fast parser|linted without the name filter|linted with types):'
 
 # The message eslint-layer.ts throws for a package that lints with types. Matched as a fixed
 # string, so it changes in both places or the fallback stops working, which the tests pin.
@@ -50,7 +58,9 @@ trap 'rm -f "$err"' EXIT
 
 # --no-script so a package's own `lint` script never runs in place of the linter. --no-type-aware
 # so nothing typed runs half-configured, should a config reach bun without going through the layer.
-TVRMSMITH_ESLINT_UNTYPED_ONLY=1 "$bun" lint --no-script --no-type-aware "$@" 2>"$err"
+timing_flag=()
+[ -z "$timing" ] || timing_flag=(--timing)
+TVRMSMITH_ESLINT_UNTYPED_ONLY=1 "$bun" lint --no-script --no-type-aware ${timing_flag[@]+"${timing_flag[@]}"} "$@" 2>"$err"
 status=$?
 
 if [ "$status" -ge 2 ] && grep -qF -- "$refused" "$err"; then
@@ -60,5 +70,9 @@ if [ "$status" -ge 2 ] && grep -qF -- "$refused" "$err"; then
   exec "$eslint" "$@"
 fi
 
-grep -vE '^(Linted [0-9]+ files? \[|✓ No problems in [0-9]+ files? \[)' "$err" >&2
+# --timing's phases go to ts.sh, which hands them to `lint-changed timings`, not to the reader.
+if [ -n "$timing" ]; then
+  grep -E "$timing_lines" "$err" >"$timing"
+fi
+grep -vE "^(Linted [0-9]+ files? \[|✓ No problems in [0-9]+ files? \[)|$timing_lines" "$err" >&2
 exit "$status"

@@ -192,17 +192,23 @@ language lists its 10 slowest rules or analyzers, slowest first, from the linter
 
 1. TypeScript: ESLint's `--stats`, which adds each rule's time per file to the JSON report the
    filter already reads. Summed over every file, plus `(parse)` for parsing. `--stats` arrived in
-   ESLint 9, so a package on ESLint 8 gets its wall time and a note instead. Under
-   `TVRMSMITH_TS_LINTER=bun`, a package bun lints gets only its wall time, since Bun 1.5 accepts
-   `--stats` but reports no per-rule times; one that falls back to ESLint keeps them. `TIMING=1`
-   is not used: it prints its table on stdout, inside the report.
-2. Go: golangci-lint's `-v` log, whose analyzer stages are times summed over its parallel
+   ESLint 9, so a package on ESLint 8 gets its wall time and a note instead. `TIMING=1` is not
+   used: it prints its table on stdout, inside the report.
+2. TypeScript under `TVRMSMITH_TS_LINTER=bun`: Bun 1.5 has no per-rule times (it lists `--stats`
+   as having no effect), so a package bun lints gets its phases instead, from `bun lint --timing`,
+   in a table of their own beside any ESLint rules. The wall phases are finding files, linting and
+   formatting, plus `(not in a named phase)` for the rest of bun's total, most of which is loading
+   the config. Phases marked `(threads)` are summed over bun's threads and fall inside the wall
+   phases, and `(loading JavaScript plugins)` is the time bun spent loading the ESLint plugins. A
+   package that falls back to ESLint keeps its rule times instead. History keeps bun's top phases
+   under `ts/bun`, apart from ESLint's under `ts`.
+3. Go: golangci-lint's `-v` log, whose analyzer stages are times summed over its parallel
    workers. golangci-lint prints only its 10 slowest stages per module, and a stage is an analyzer
    rather than a linter: `govet` runs as several, and `buildir` and `buildssa` are the shared
    program builds other analyzers wait on. `(load packages)` is the package loading before any
    analyzer runs. A run served from golangci's cache has no stages. The rest of the log, warnings
    included, still goes to stderr.
-3. C#: Roslyn's `ReportAnalyzer`, on the diagnostics pass only. MSBuild writes those times only at
+4. C#: Roslyn's `ReportAnalyzer`, on the diagnostics pass only. MSBuild writes those times only at
    detailed verbosity, so the pass gets a detailed file logger while the console stays minimal.
    Each analyzer is summed over every project and target framework. Analyzers run in parallel, so
    the sum can pass the wall time, and one under a millisecond reads `<1ms`.
@@ -214,13 +220,13 @@ Each run writes its own trace and never overwrites an earlier one:
 working tree. The trace is the Chrome trace event format's JSON object form, so
 [Perfetto](https://ui.perfetto.dev) and `chrome://tracing` both open it. Its first track is the run
 as it happened: each language branch, with its packages or modules nested inside. Each language with
-a breakdown has a track of its own holding every rule or analyzer, not just the top 10, laid end to
+a breakdown has a track of its own (TypeScript under bun has two, rules and bun phases) holding every rule or analyzer, not just the top 10, laid end to
 end from the branch's start, slowest first. Those are summed times, not a timeline, and the track's
 name says so. `otherData` carries the repo, branch, head, mode and exit status.
 
 Each run also appends one line to `timings.jsonl` beside the traces: `ts`, `repo`, `branch`, `head`,
 `mode`, `status`, `trace` (the run's trace file), `total_ms`, `steps_ms` (wall time per language
-and the filter) and `top` (each language's 3 slowest). `lint/cmd/lint-changed/timings.go` owns the
+and the filter) and `top` (each language's 3 slowest, with bun's phases under `ts/bun`). `lint/cmd/lint-changed/timings.go` owns the
 field set.
 
 To compare runs:
@@ -533,7 +539,7 @@ layer: ESLint 31.6s, bun 9.0s, with the same 23,349 findings. A commit of a hand
 gains much less, about 1.3s against 1.1s, since loading the config is most of a small run.
 
 Two things it does not carry over. Bun 1.5 accepts ESLint 9's `--stats` but reports no per-rule
-times, so a bun run has none. And bun does not show the layer's own stderr notes, such as
+times, so under `--timings` a bun run shows its phases from `bun lint --timing` instead. And bun does not show the layer's own stderr notes, such as
 `TVRMSMITH_ESLINT_DEBUG`'s, when the config loads cleanly.
 
 ## Namespacing, and one cosmetic effect
