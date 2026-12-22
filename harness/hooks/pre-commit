@@ -30,6 +30,44 @@ if [ "${SKIP_TVRMSMITH_LINT:-}" = "1" ]; then
   exit 0
 fi
 
+# A gate older than the one this repo was set up for is a common cause of a crash, and nothing in
+# the crash says so. Called only when the gate broke, never on a finding or a clean run, and it
+# never touches $status, so a slow or failed fetch cannot change what the commit's exit means.
+#
+# git exports GIT_DIR and GIT_INDEX_FILE into a hook run from a linked worktree, which would point
+# every git command below at the adopted repo instead of the hub; the subshell drops them first.
+# Every background process has all three streams on /dev/null: an orphan left holding stderr
+# (a hung remote helper, ssh, the watcher's sleep) keeps the caller waiting past the bound. A hub
+# with no upstream has nothing to be behind and prints nothing.
+stale_checkout_notice() {
+  local repo=$PWD
+  (
+    unset $(git rev-parse --local-env-vars)
+    upstream=$(git -C "$harness" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null) || exit 0
+    hub=$(git -C "$harness" rev-parse --show-toplevel 2>/dev/null) || exit 0
+
+    GIT_TERMINAL_PROMPT=0 git -C "$harness" fetch --quiet --no-tags </dev/null >/dev/null 2>&1 &
+    fetch=$!
+    (sleep 5; kill "$fetch") </dev/null >/dev/null 2>&1 &
+    watcher=$!
+    fetched=0
+    wait "$fetch" || fetched=$?
+    kill "$watcher" 2>/dev/null
+
+    if [ $fetched -ne 0 ]; then
+      echo "pre-commit: could not fetch $upstream to check the coding-standards checkout at $hub,"
+      echo "  so it may be stale. If it is, update it, then commit again:"
+    else
+      behind=$(git -C "$harness" rev-list --count 'HEAD..@{upstream}' 2>/dev/null) || exit 0
+      [ "$behind" -gt 0 ] || exit 0
+      echo "pre-commit: the coding-standards checkout at $hub is $behind commit(s) behind $upstream."
+      echo "  A gate older than the one this repo was set up for can break like this. Update it, then commit again:"
+    fi
+    echo "    1. git -C '$hub' pull"
+    echo "    2. '$harness/bootstrap' <lang> '$repo'   once for each of ts, dotnet, go this repo uses"
+  )
+}
+
 status=0
 
 # Every language the staged changes touch and this repo is wired for, in one call. Each branch
@@ -58,6 +96,7 @@ elif [ $status -ne 0 ]; then
   echo "pre-commit: the personal coding standards gate could not run to completion (exit" >&2
   echo "  $status), so the staged changes went unchecked. The cause is printed above. This is the" >&2
   echo "  tooling failing rather than a finding in the code." >&2
+  stale_checkout_notice >&2
 fi
 
 exit $status

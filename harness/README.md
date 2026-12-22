@@ -32,6 +32,14 @@ nothing already installed. A hook installed before the single-entrypoint consoli
 repo fails with `No such file or directory` until `bootstrap` is run again. Reinstalling is the
 fix; there are no forwarding shims.
 
+When the gate breaks, rather than finding something, the hook checks whether this hub's checkout
+is behind its upstream, with a fetch cut off after five seconds. If it is behind, the hook says so
+and gives the two update steps: pull the checkout, then rerun `bootstrap` for the repo. If the
+fetch fails, it says the checkout may be stale and gives the same steps. An up-to-date checkout,
+or one whose branch has no upstream, gets no notice. The check only adds lines to stderr and never
+changes the hook's exit code, and a hook installed before it existed gets it only once `bootstrap`
+is rerun.
+
 On a clone that has never been bootstrapped, `bootstrap ts` installs the hub's own dependencies
 first: `harness/`, and then each `packages/*/` that has no `node_modules` yet. The second half is
 not redundant — `harness` reaches the preset through pnpm's `link:` protocol, which symlinks the
