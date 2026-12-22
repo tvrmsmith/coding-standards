@@ -465,11 +465,14 @@ jobs:
           # A gh that carries the token. Archon's forge plugin runs
           # `gh auth token` per operation when no token is in its environment,
           # and git uses it as its credential helper. Past the hour it says why
-          # it fails instead of leaving a bare 401.
+          # it fails instead of leaving a bare 401, and leaves app-token.expired
+          # beside the token. Later steps check that file, not the log: a run
+          # that reads this workflow puts the message's words in the log too.
           cat >"$bin/gh" <<EOF
           #!/usr/bin/env bash
           set -euo pipefail
           if [ \$(( \$(date +%s) - \$(stat -c %Y "$token_file") )) -ge 3540 ]; then
+            : >"$token_file.expired"
             echo "gh: this run's app token has expired; runs get one token, good for an hour" >&2
             exit 1
           fi
@@ -531,7 +534,7 @@ jobs:
           # the push failed, and the run stays failed.
           if [ "$status" -ne 0 ] && [ "$MODE" = "issue" ] && [ -z "${PR_NUMBER:-}" ] &&
             grep -q "Script node 'pr__publish' failed" "$log" &&
-            ! grep -q "this run's app token has expired" "$log" &&
+            [ ! -e "$RUNNER_TEMP/app-token.expired" ] &&
             gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" >/dev/null 2>>"$log"; then
             base="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
             prs="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=all&head=${GITHUB_REPOSITORY%%/*}:$BRANCH" --jq length)"
@@ -659,7 +662,7 @@ jobs:
           pr_state="$(jq -r '.state // ""' <<<"$pr_json")"
           pr_draft="$(jq -r '.isDraft // false' <<<"$pr_json")"
           expired=false
-          if grep -q "this run's app token has expired" "$RUNNER_TEMP/archon.log" 2>/dev/null; then
+          if [ -e "$RUNNER_TEMP/app-token.expired" ]; then
             expired=true
           fi
 
