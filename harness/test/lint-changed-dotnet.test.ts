@@ -536,6 +536,34 @@ describe('lint-changed.sh --only dotnet', () => {
     }
   })
 
+  // Issue #275: the report name once spelled the project's whole path, and past 255 bytes MSBuild
+  // refused to write it (MSB3491), failing the commit on no diagnostic at all. The two projects
+  // share a file name, so a name that kept only that would hand one report to both.
+  test('same-named projects deep in a long path each report their own findings', { skip: missing && `no ${missing} on PATH` }, () => {
+    const f = fixture()
+    try {
+      const deep = join('src', ...Array.from({ length: 7 }, (_, i) => `a-directory-name-long-enough-to-matter-${i}`))
+      for (const side of ['left', 'right']) {
+        const dir = join(f.repo, deep, side)
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(
+          join(dir, 'App.csproj'),
+          '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>\n</Project>\n',
+        )
+        writeFileSync(join(dir, `${side}.cs`), `public class ${side} { public void M() { int unused = 1; } }\n`)
+      }
+      assert.ok(join(deep, 'right', 'App.csproj').length > 255)
+      git(f.repo, 'add', '.')
+
+      const { status, stdout, stderr } = lint(f)
+      assert.equal(status, 2, `expected the blocking exit code\nstdout:\n${stdout}\nstderr:\n${stderr}`)
+      assert.match(stdout, /left\/left\.cs:1:.*CS0219/)
+      assert.match(stdout, /right\/right\.cs:1:.*CS0219/)
+    } finally {
+      f.cleanup()
+    }
+  })
+
   // A mapping that fails has to fail the branch. Read as no owner at all, every changed file would
   // be skipped and the commit would pass on a compilation that never ran. A directory the running
   // user can enter but not list is enough to make the project lookup fail.
