@@ -36,6 +36,12 @@
 # starts nothing by itself. Those issues are the only bot-written issues this
 # workflow takes, so each comes back as a pull request that raises the pin.
 #
+# No change: a run on an issue can end with nothing to propose, such as a pin
+# notice whose checks failed, so the pin stays. Archon has no pull request to
+# open then and fails at publishing. The workflow reports that as a run that
+# made no change, not a failure, and deletes the branch Archon pushed when it
+# holds no commit of its own and no pull request was ever opened from it.
+#
 # Questions the issue doesn't settle: the run is told to take the reading that
 # matches the issue's words most literally and to say in the pull request
 # which reading it chose, instead of stopping to ask.
@@ -131,6 +137,8 @@ env:
   # Archon upstream, at the release commit .github/archon-pin names.
   ARCHON_REPO: https://github.com/coleam00/Archon
   ARCHON_TELEMETRY_DISABLED: "1"
+  # Archon's CLI refuses to start a run without a user to record it under.
+  ARCHON_USER_ID: issue-to-pr
   DO_NOT_TRACK: "1"
 
 jobs:
@@ -483,21 +491,60 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           set -euo pipefail
-          archon() { bun --cwd "$ARCHON_DIR/packages/cli" src/cli.ts "$@"; }
+          # Archon reads the repository from the directory its CLI runs in, so
+          # every call runs from the checkout.
+          archon() { (cd "$GITHUB_WORKSPACE" && bun "$ARCHON_DIR/packages/cli/src/cli.ts" "$@"); }
           log="$RUNNER_TEMP/archon.log"
           archon ai default claude >>"$log" 2>&1
           archon doctor >>"$log" 2>&1 || echo "::warning::archon doctor reported a failed check. See the attached log."
+          # A run starts in a registered project. Registering the checkout
+          # prints the key that --project takes.
+          project="$(archon project add --path "$GITHUB_WORKSPACE" --json 2>>"$log" | jq -r '.project.key // empty')"
+          if [ -z "$project" ]; then
+            echo "::error::Archon did not register the checkout as a project. See the attached log."
+            exit 1
+          fi
           status=0
           continue_pr=()
           if [ -n "${PR_NUMBER:-}" ]; then
             continue_pr=(--input "pull_request=$PR_NUMBER")
           fi
-          archon workflow run archon-ship \
-            --cwd "$GITHUB_WORKSPACE" \
+          archon workflow run \
+            --workflow archon-ship \
+            --project "$project" \
             --branch "$BRANCH" \
             --input-file target="$RUNNER_TEMP/target.md" \
             "${continue_pr[@]}" \
             >>"$log" 2>&1 || status=$?
+
+          # A run on an issue that ends with nothing to propose, such as a pin
+          # it was told to leave, has no body to open a pull request with, so
+          # Archon fails at publishing. That is the run's answer, not a crash:
+          # when its branch holds no commit the default branch lacks, and no
+          # pull request was ever opened from it, the branch goes and the
+          # issue is told the run made no change.
+          if [ "$status" -ne 0 ] && [ "$MODE" = "issue" ] && [ -z "${PR_NUMBER:-}" ] &&
+            grep -q "Script node 'pr__publish' failed" "$log" &&
+            ! grep -q "this run's app token has expired" "$log"; then
+            base="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
+            prs="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=all&head=${GITHUB_REPOSITORY%%/*}:$BRANCH" --jq length)"
+            ahead=""
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
+              ahead="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$BRANCH" --jq .ahead_by)"
+            else
+              ahead=none
+            fi
+            if [ "$prs" = "0" ] && { [ "$ahead" = "0" ] || [ "$ahead" = "none" ]; }; then
+              if [ "$ahead" = "0" ]; then
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" >/dev/null
+                echo "NO_CHANGE=removed" >>"$GITHUB_ENV"
+              else
+                echo "NO_CHANGE=none" >>"$GITHUB_ENV"
+              fi
+              echo "::notice::The run made no change, so there is no pull request to open."
+              status=0
+            fi
+          fi
           tail -n 20 "$log" | sed -E 's/(gh[pousr]_|github_pat_|sk-ant-)[A-Za-z0-9_-]+/[redacted]/g'
           exit "$status"
 
@@ -653,6 +700,12 @@ jobs:
               left="- No unresolved review threads or failing checks. The run left it a draft for a reason in its description or log."
             fi
             msg="$(printf '%s %s is still a draft after %s runs on this issue. What is left:\n\n%s\n\nRun: %s' "$prefix" "$pr_url" "$run_no" "$left" "$run_url")"
+          elif [ -n "${NO_CHANGE:-}" ]; then
+            msg="$prefix Archon's archon-ship run for this issue made no change, so there is no pull request."
+            if [ "$NO_CHANGE" = "removed" ]; then
+              msg="$msg Its branch, $BRANCH, held no commit of its own and has been deleted."
+            fi
+            msg="$msg Why it made none is in its log, attached to the run: $run_url"
           elif [ -n "$pr_url" ]; then
             msg="$prefix Archon's archon-ship run for this issue opened $pr_url. Run: $run_url"
           else

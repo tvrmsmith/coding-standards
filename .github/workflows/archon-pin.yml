@@ -86,21 +86,24 @@ jobs:
           Before raising it, check that the new release still takes everything issue-to-pr.yml does
           with it, because no CI job runs Archon: a release that breaks one of these would only show
           on the next issue. Install it the way the workflow does (\`git fetch --depth 1\` of the
-          commit, then \`bun install --frozen-lockfile\`), and run its CLI with
-          \`bun --cwd packages/cli src/cli.ts\`:
+          commit, then \`bun install --frozen-lockfile\`), and run its CLI from a clone of this
+          repo with \`bun <the install>/packages/cli/src/cli.ts\`, with \`ARCHON_USER_ID\` set:
 
           - \`ai default claude\` and \`doctor\` still exist.
-          - \`workflow run --help\` still takes the workflow name as its first argument, and
-            \`--cwd\`, \`--branch\`, \`--input\` and \`--input-file\`.
-          - \`workflow run archon-ship --cwd <a clone of this repo> --input-file target=<a file>
-            --dry-run --default-stubs\` completes, and again with \`--input pull_request=<n>\`.
+          - \`project add --path <the clone> --json\` registers it and prints its \`project.key\`.
+          - \`workflow run --help\` still takes \`--workflow\`, \`--project\`, \`--branch\`,
+            \`--input\` and \`--input-file\`.
+          - \`workflow dry-run archon-ship --input-file target=<a file> --default-stubs\` completes
+            from the clone, and again with \`--input pull_request=<n>\`.
           - archon-ship still declares the \`target\` and \`pull_request\` inputs.
           - The install still has a \`claude-agent-sdk-linux-x64\` package with a \`claude\` binary
             in it, which the Install step finds and the \`@claude\` reply step runs.
 
           Say in the pull request what each check showed, and anything in
           [the release notes](https://github.com/coleam00/Archon/releases/tag/$latest) that changes
-          how the workflow uses Archon. If a check fails, leave the pin where it is and say which.
+          how the workflow uses Archon. If a check fails, leave the pin where it is: the fix is a
+          change to issue-to-pr.yml, which this run cannot make. End by saying which check failed
+          and what the release changed, so the run's log shows why nothing changed.
 
           Filed by .github/workflows/archon-pin.yml.
           EOF
