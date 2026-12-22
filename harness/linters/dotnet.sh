@@ -45,7 +45,7 @@ dotnet_owns() {
 dotnet_lint() {
   local file proj member out build_status status=0 projects=()
   local files=() prefix sarifs=() found declared frameworks framework unguarded pass_targets pass_args groups=$scratch/dotnet-owners
-  local timing_args=() timing_log pass_status
+  local timing_args=() timing_log pass_status stem
   local sarif_dir=$scratch/dotnet-sarif adopted
 
   # Whether this repo is adopted is a question the props file already answers: it carries one
@@ -178,7 +178,12 @@ dotnet_lint() {
     # analyzers from its body; diagnostics-pass.targets fails the build on either, and that
     # failure is reported below like any other. A project that skips that file by assigning
     # CustomAfterMicrosoftCommonTargets is refused below, by the proof the file did not write.
-    prefix=$sarif_dir/$(echo "$proj" | tr '/' '_')
+    # A report name is one path component, which a filesystem caps at 255 bytes, so the project's
+    # path cannot be spelled into it: a deep enough tree failed every build with MSB3491. A hash of
+    # the path keeps two same-named projects in different folders apart, and the capped file name
+    # in front keeps the name readable. Nothing reads a report by its name but the lines below.
+    stem=${proj##*/}
+    prefix=$sarif_dir/${stem:0:40}-$(printf '%s' "$proj" | git hash-object --stdin | cut -c1-12)
     pass_args=(-p:BuildProjectReferences=false
       -p:TvrmsmithAnalyzersEnabled=true -p:TvrmsmithAnalyzersScopeToChanged=false
       -p:RunAnalyzers=true -p:RunAnalyzersDuringBuild=true
