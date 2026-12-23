@@ -547,7 +547,7 @@ IDE: design-time builds run `CoreCompile` too.
 | changed set | working tree against `HEAD`, plus untracked files |
 | widen it | `TVRMSMITH_SCOPE_SINCE=main` — everything the branch changed |
 | turn it off | `-p:TvrmsmithAnalyzersScopeToChanged=false` — the whole standing backlog |
-| regeneration window | `TVRMSMITH_SCOPE_TTL` seconds, default 5 |
+| regeneration window | `TVRMSMITH_SCOPE_TTL` seconds from the last scan, default 30 |
 
 Three things about it are load-bearing and fail silently when wrong:
 
@@ -561,6 +561,18 @@ Three things about it are load-bearing and fail silently when wrong:
   its timestamp and recompile the whole tree, so the script only publishes a real change. The TTL
   exists for the same reason in reverse: one build of a large solution compiles dozens of
   projects and the script runs once per project.
+
+The scan is shared. When the config is older than the window, the first project to ask takes a
+lock in the config's directory and runs git, and every other project that asks meanwhile waits and
+prints what it publishes, whatever the window. The window counts from when that scan published, and
+its default of 30 seconds is longer than the slowest scan seen: `git ls-files --others` has taken
+17 seconds in a repository of 127,000 files under heavy load, and a shorter window has projects
+queueing behind one scan after another. The cost is that a file which starts differing from `HEAD`
+within 30 seconds of the last scan is not scoped in until a build after the window ends; set
+`TVRMSMITH_SCOPE_TTL=0` to scan on every project. A lock whose holder has exited, or that is older
+than 60 seconds, was left by a killed build and is cleared by the next project that finds it. A
+project that has waited 60 seconds on a live holder scans for itself, since printing nothing would
+switch scoping off.
 
 A rule that cannot be switched off ignores the `none` lines, so it is scoped through
 `ChangedFileScope` instead; see "Rules that cannot be switched off".
