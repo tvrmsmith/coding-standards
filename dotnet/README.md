@@ -570,9 +570,10 @@ its default of 30 seconds is longer than the slowest scan seen: `git ls-files --
 queueing behind one scan after another. The cost is that a file which starts differing from `HEAD`
 within 30 seconds of the last scan is not scoped in until a build after the window ends; set
 `TVRMSMITH_SCOPE_TTL=0` to scan on every project. A lock whose holder has exited, or that is older
-than 60 seconds, was left by a killed build and is cleared by the next project that finds it. A
-project that has waited 60 seconds on a live holder scans for itself, since printing nothing would
-switch scoping off.
+than 60 seconds, was left by a killed build. One of the projects waiting on it takes it over by
+renaming its own lock over it, so the lock is never missing for a second project to take, and that
+one project scans. A project that has waited 60 seconds without getting a config or the lock scans
+for itself, since printing nothing would switch scoping off.
 
 A rule that cannot be switched off ignores the `none` lines, so it is scoped through
 `ChangedFileScope` instead; see "Rules that cannot be switched off".

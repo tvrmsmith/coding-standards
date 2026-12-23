@@ -86,16 +86,41 @@ fi
 
 # One project scans and the rest wait for what it publishes. The lock is a symlink whose target is
 # the holder's pid: creating it is atomic and fails when it exists, as mkdir does, and the pid
-# arrives in the same step, so there is no moment when a lock names no holder. A lock whose holder
-# is gone, or older than any wait, was left by a killed build and is removed.
+# arrives in the same step, so there is no moment when a lock names no holder. Only its holder
+# removes it.
 lock=$out.lock
-trap 'rm -f "${tmp:-}"; [ -z "${locked:-}" ] || rm -f "$lock"' EXIT
+trap 'rm -f "${tmp:-}" "$lock.$$"; [ -z "${locked:-}" ] || [ "$(readlink "$lock" 2>/dev/null)" != "$$" ] || rm -f "$lock"' EXIT
 
-lock_is_stale() {
-  local holder since
+# Exits 0 when $1 was last changed longer ago than any wait lasts.
+outlived_wait() {
+  local since
+  since=$(mtime_of "$1") || return 1
+  [ -n "$since" ] && [ $(( $(date +%s) - since )) -ge "$wait_limit" ]
+}
+
+# Prints the holder of a lock a killed build left behind: one whose holder is gone, or that is
+# older than any wait.
+stale_holder() {
+  local holder
   holder=$(readlink "$lock" 2>/dev/null) || return 1
-  since=$(mtime_of "$lock") || return 1
-  ! kill -0 "$holder" 2>/dev/null || [ $(( $(date +%s) - since )) -ge "$wait_limit" ]
+  if kill -0 "$holder" 2>/dev/null && ! outlived_wait "$lock"; then return 1; fi
+  printf '%s\n' "$holder"
+}
+
+# Replaces the stale lock of holder $1 with this project's own. Renaming over it means the lock never
+# goes missing for a polling project to take, and only the holder of the claim may rename, after
+# checking the lock still names $1: a waiter that judged the lock stale too late finds a live one
+# and leaves it. A claim is held for a moment, so one that outlived a wait was left by a killed build.
+take_stale_lock() {
+  local claim=$lock.claim took
+  if ! ln -s "$$" "$claim" 2>/dev/null; then
+    ! outlived_wait "$claim" || rm -f "$claim"
+    return 1
+  fi
+  [ "$(readlink "$lock" 2>/dev/null)" = "$1" ] && ln -s "$$" "$lock.$$" 2>/dev/null && mv -f "$lock.$$" "$lock" 2>/dev/null
+  took=$?
+  rm -f "$claim" "$lock.$$"
+  return "$took"
 }
 
 asked=$(date +%s)
@@ -111,9 +136,9 @@ while :; do
     printf '%s\n' "$out"
     exit 0
   fi
-  if lock_is_stale; then
-    rm -f "$lock"
-    continue
+  if holder=$(stale_holder) && take_stale_lock "$holder"; then
+    locked=1
+    break
   fi
   # Past the limit, scan without the lock: printing nothing would turn scoping off.
   [ $(( $(date +%s) - asked )) -lt "$wait_limit" ] || break

@@ -8,7 +8,7 @@
  * counted rather than inferred from timing.
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -105,7 +105,7 @@ describe('tvrmsmith-scope-changed.sh', () => {
     { name: 'older than any wait, whose pid now names a live process', holder: () => String(process.pid), age: 3600 },
   ]
   for (const lock of staleLocks) {
-    test(`a lock ${lock.name} does not stop the next run printing a correct config`, t => {
+    test(`a lock ${lock.name} is taken over by one of the copies that find it`, async t => {
       const f = fixture()
       t.after(() => rmSync(f.root, { recursive: true, force: true }))
       const config = f.staleConfig()
@@ -114,13 +114,24 @@ describe('tvrmsmith-scope-changed.sh', () => {
       const planted = Date.now() / 1000 - lock.age
       lutimesSync(lockPath, planted, planted)
 
-      const run = f.runOnce()
+      const printed = await f.runMany(8, { SCAN_DELAY: '1' })
 
-      assert.equal(run.status, 0, run.stderr)
-      assert.equal(run.stdout, `${config}\n`)
       assert.equal(f.scans(), 1)
+      assert.deepEqual(printed, Array(8).fill(`${config}\n`))
       f.assertScopesChangedFileOnly(config)
       assert.throws(() => lstatSync(lockPath), { code: 'ENOENT' })
     })
   }
+
+  test('a scan that finds the same changed files leaves the config file in place', t => {
+    const f = fixture()
+    t.after(() => rmSync(f.root, { recursive: true, force: true }))
+    const config = f.staleConfig()
+    const before = statSync(config).ino
+
+    f.runOnce()
+
+    assert.equal(f.scans(), 1)
+    assert.equal(statSync(config).ino, before)
+  })
 })
