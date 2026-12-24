@@ -433,7 +433,7 @@ git -C "$scoped" -c user.name=verify -c user.email=verify@localhost -c commit.gp
   commit -qm 'baseline'
 
 # TVRMSMITH_SCOPE_TTL=0 because these builds run back to back and the generated config is
-# normally reused for a few seconds — without it the second build would read the first one's.
+# normally reused for 30 seconds — without it the second build would read the first one's.
 # An environment variable and not -p:, because Exec does not export global properties.
 build_scoped() {
   TVRMSMITH_SCOPE_TTL=0 CustomAfterMicrosoftCommonProps="$workdir/personal-scoped.props" \
