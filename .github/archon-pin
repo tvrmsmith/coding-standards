@@ -1,5 +1,5 @@
 # The Archon release issue-to-pr.yml installs, from https://github.com/coleam00/Archon.
 # commit is what it fetches; version is the release tag on that commit.
 # archon-pin.yml files an issue when a newer release is out.
-version: v0.20.2
-commit: ab9e3062a45bc5dc77533fbad55538b1cc0ed251
+version: v0.21.0
+commit: d9d71c8ff73dfc708ed4d6aff8075d9a5d295ac1
