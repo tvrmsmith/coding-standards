@@ -57,7 +57,8 @@ type sarifResult struct {
 
 // sarifSuppression is one entry of a result's suppressions array. Roslyn
 // writes one with kind "inSource" for a diagnostic a #pragma warning disable
-// or a [SuppressMessage] turned off in the repo being built.
+// or a [SuppressMessage] turned off in the repo being built, and for one a
+// DiagnosticSuppressor suppressed.
 type sarifSuppression struct {
 	Kind string `json:"kind"`
 }
@@ -191,7 +192,9 @@ func unconfigurableRules(run sarifRun) map[string]bool {
 }
 
 // suppressedInSource reports whether the target repo already turned this
-// diagnostic off with a #pragma or a [SuppressMessage]. ErrorLog reports
+// diagnostic off with a #pragma or a [SuppressMessage], or a
+// DiagnosticSuppressor did, as ours does for CA1505 on an EF Core migration
+// with a generated half. ErrorLog reports
 // suppressed diagnostics the console never prints, and another repo's
 // suppression is its own decision to make, so the result is dropped before
 // it can block a commit. ParseSARIF does not honour it for an unconfigurable
