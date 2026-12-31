@@ -32,9 +32,10 @@
 #
 # Pin issues: golangci-pin.yml, archon-pin.yml and ponytail-pin.yml each check
 # weekly and file an issue as github-actions[bot] when their pin
-# (go/.custom-gcl.yml, .github/archon-pin, .github/ponytail-pin) falls behind,
-# and start this workflow on it, since an issue that bot opens starts nothing
-# by itself. Those issues are the only bot-written issues this
+# (go/.custom-gcl.yml, .github/archon-pin, .github/ponytail-pin) falls behind
+# (for ponytail, only when the newer release changes the skill's text), and
+# start this workflow on it, since an issue that bot opens starts nothing by
+# itself. Those issues are the only bot-written issues this
 # workflow takes, so each comes back as a pull request that raises the pin.
 #
 # No change: a run on an issue can end with nothing to propose, such as a pin
@@ -73,10 +74,13 @@
 #     ponytail-pin.yml: author github-actions[bot], which only a workflow in
 #     this repo can write as, with that workflow's exact title, label and
 #     closing line. No other bot issue is taken.
-#   - The Archon and ponytail commits come from .github/archon-pin and
-#     .github/ponytail-pin as they are at the commit this workflow runs from,
-#     so a pull request's branch cannot change which Archon or which skill a
-#     run on it gets.
+#   - The ponytail commit comes from .github/ponytail-pin on the default
+#     branch, so a pull request that edits the pin does not change which skill
+#     a run on it gets. The Archon commit comes from .github/archon-pin at the
+#     commit this workflow runs from. That is the default branch too, except
+#     for a comment on a line of a pull request's diff: GitHub runs those from
+#     the pull request's merge commit, this file included, so there the branch
+#     decides both that pin and this workflow.
 #   - The ponytail skill is another repository's text, read as instructions by
 #     sessions that hold the Claude token and, except on a reply run, the app
 #     token. That token can also merge a pull request once its checks pass,
@@ -448,8 +452,9 @@ jobs:
             echo "::warning::$1, so this run goes on without the ponytail skill." | tee -a "$log"
             exit 0
           }
-          # Read from the commit this workflow runs from, as archon-pin is.
-          commit="$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/ponytail-pin?ref=$GITHUB_SHA" \
+          # With no ref, this reads the default branch. $GITHUB_SHA would not do: on a
+          # comment on a diff line it is the pull request's merge commit.
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/ponytail-pin" \
             -H "Accept: application/vnd.github.raw" 2>>"$log" | sed -n 's/^commit: *//p' | head -n 1)" || commit=""
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
             go_on_without "No full commit hash could be read from .github/ponytail-pin"
