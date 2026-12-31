@@ -71,8 +71,20 @@ func TestFollowingMovesIgnoresTheRepositorysRenameConfig(t *testing.T) {
 	}
 }
 
-// The b directory is the one a reader stripping git's "b/" prefix from a
-// "rename to" line would lose.
+func TestFollowingMovesIgnoresTheRepositorysHunkContextConfig(t *testing.T) {
+	before := movedFile("alpha", "// before")
+	after := strings.Replace(movedFile("alpha", "// after"), "// alpha 30\n", "// edited\n", 1)
+	repo, dir := movesRepo(t, map[string]string{"Old.cs": before}, map[string]string{"New.cs": after})
+	fixtureGit(t, dir, "config", "diff.interHunkContext", "100")
+
+	want := map[srcpath.Path][]int{"New.cs": {20, 30}}
+	if got := followedMoves(t, repo); !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("touched lines are %v, want %v", got, want)
+	}
+}
+
+// The b directory is the one a reader stripping git's "b/" prefix twice would
+// lose.
 func TestFollowingMovesKeepsTheNewPathWhole(t *testing.T) {
 	before := movedFile("alpha", "// before")
 	cases := map[string]struct {
@@ -96,7 +108,7 @@ func TestFollowingMovesKeepsTheNewPathWhole(t *testing.T) {
 // Which of the two git pairs with the deleted file is git's choice.
 func TestFollowingMovesCountsTheUnpairedTwinInFull(t *testing.T) {
 	body := movedFile("alpha", "// same")
-	repo, _ := movesRepo(t, map[string]string{"Old.cs": body}, map[string]string{"A.cs": body, "B.cs": body})
+	repo, _ := movesRepo(t, map[string]string{"Old.cs": body}, map[string]string{"b/A.cs": body, "b/B.cs": body})
 
 	got := followedMoves(t, repo)
 
@@ -104,6 +116,9 @@ func TestFollowingMovesCountsTheUnpairedTwinInFull(t *testing.T) {
 		t.Fatalf("touched lines are %v, want one of the two new files", got)
 	}
 	for path, lines := range got {
+		if path != "b/A.cs" && path != "b/B.cs" {
+			t.Errorf("%s has touched lines, want b/A.cs or b/B.cs", path)
+		}
 		if len(lines) != movedFileLines {
 			t.Errorf("%s has %d touched lines, want all %d", path, len(lines), movedFileLines)
 		}

@@ -2,8 +2,9 @@
 // which commit the run diffs against, and which lines that diff touched. The
 // second has two readings, TouchedLines for the gate and
 // TouchedLinesFollowingMoves for lint. It also lists the files a harness run
-// lints, in changedfiles.go. This package runs git itself rather than taking hunks from a wrapper, so `-w` and
-// `--diff-filter` are fixed in one place and no caller can get them wrong.
+// lints, in changedfiles.go. This package runs git itself rather than taking
+// hunks from a wrapper, so `-w` and `--diff-filter` are fixed in one place and
+// no caller can get them wrong.
 //
 // A run that measures nothing passes, so anything able to reshape the diff
 // into something the hunk parser reads as empty is a silent green build. Four
@@ -564,7 +565,7 @@ func (r Repo) objectType(oid string) (string, error) {
 // return sites is what stops the next cause added underneath it reopening that
 // hole.
 func (r Repo) TouchedLines(base Base) (map[srcpath.Path][]int, error) {
-	touched, err := r.touchedLines(base, false)
+	touched, err := r.touchedLines(base, wholeFileFlags)
 	if err != nil {
 		return nil, unreadableDiff(err)
 	}
@@ -580,34 +581,28 @@ func (r Repo) TouchedLines(base Base) (map[srcpath.Path][]int, error) {
 // touched and a move writes no line. The gate keeps asking TouchedLines, because
 // ADR 0015 measures a renamed-and-edited file whole at its new location.
 func (r Repo) TouchedLinesFollowingMoves(base Base) (map[srcpath.Path][]int, error) {
-	touched, err := r.touchedLines(base, true)
+	touched, err := r.touchedLines(base, followMovesFlags)
 	if err != nil {
 		return nil, unreadableDiff(err)
 	}
 	return touched, nil
 }
 
-func (r Repo) touchedLines(base Base, followMoves bool) (map[srcpath.Path][]int, error) {
+// touchedLines answers for both readings. selection is the flags that say which
+// files the patch names and what each is compared with.
+func (r Repo) touchedLines(base Base, selection []string) (map[srcpath.Path][]int, error) {
 	drivers, err := r.filterDrivers()
 	if err != nil {
 		return nil, err
 	}
-	touched, err := r.patchLines(base, drivers, []string{"--no-renames", "--diff-filter=ACM"})
+	args := slices.Concat(diffFlags, []string{"-w", "-U0"}, selection, cachedFlag(base), []string{base.Commit})
+	patch, err := r.gitBlanking(drivers, args...)
 	if err != nil {
 		return nil, err
 	}
-	if followMoves {
-		moved, err := r.patchLines(base, drivers, renameFlags)
-		if err != nil {
-			return nil, err
-		}
-		for path, lines := range moved {
-			if len(lines) == 0 {
-				delete(touched, path)
-				continue
-			}
-			touched[path] = lines
-		}
+	touched, err := parseTouchedLines(patch)
+	if err != nil {
+		return nil, err
 	}
 	records, err := r.rawChanges(base, drivers)
 	if err != nil {
@@ -620,18 +615,6 @@ func (r Repo) touchedLines(base Base, followMoves bool) (map[srcpath.Path][]int,
 		delete(touched, path)
 	}
 	return touched, nil
-}
-
-// patchLines reads the touched lines out of one `-w -U0` patch against base.
-// selection is the flags that say which files the patch names and what each is
-// compared with.
-func (r Repo) patchLines(base Base, drivers, selection []string) (map[srcpath.Path][]int, error) {
-	args := slices.Concat(diffFlags, []string{"-w", "-U0"}, selection, cachedFlag(base), []string{base.Commit})
-	patch, err := r.gitBlanking(drivers, args...)
-	if err != nil {
-		return nil, err
-	}
-	return parseTouchedLines(patch)
 }
 
 // rawChanges is the `--raw` listing of the same diff the patch above came
@@ -1209,9 +1192,7 @@ func addsAndDeletes(records []rawRecord) (added []rawRecord, deleted []string) {
 	return added, deleted
 }
 
-// parseTouchedLines reads hunk headers out of a unified diff. A renamed file
-// with no hunk is named with no lines, since its "rename to" line is the only
-// place such a patch carries the new path.
+// parseTouchedLines reads hunk headers out of a unified diff.
 //
 // A "+++ " line only names the new-side file while the parser is inside a
 // file's preamble, between its `diff --git` line and its first hunk. Inside a
@@ -1226,12 +1207,6 @@ func parseTouchedLines(patch string) (map[srcpath.Path][]int, error) {
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
 			inPreamble = true
-		case inPreamble && strings.HasPrefix(line, "rename to "):
-			path, err := unquotePath(strings.TrimPrefix(line, "rename to "))
-			if err != nil {
-				return nil, err
-			}
-			touched[srcpath.FromSlash(path)] = nil
 		case inPreamble && strings.HasPrefix(line, "+++ "):
 			path, err := parseNewSidePath(strings.TrimPrefix(line, "+++ "))
 			if err != nil {
@@ -1282,25 +1257,15 @@ func hunkLines(start, count int) []int {
 // quoted and carries that TAB escaped inside the quotes, so trimming one here
 // can never eat part of a name.
 func parseNewSidePath(field string) (srcpath.Path, error) {
-	name, err := unquotePath(strings.TrimSuffix(field, "\t"))
-	if err != nil {
-		return "", err
+	field = strings.TrimSuffix(field, "\t")
+	if strings.HasPrefix(field, `"`) {
+		unquoted, err := strconv.Unquote(field)
+		if err != nil {
+			return "", fmt.Errorf("unquoting diff path %s: %w", field, err)
+		}
+		field = unquoted
 	}
-	return srcpath.FromSlash(strings.TrimPrefix(name, "b/")), nil
-}
-
-// unquotePath undoes the quoting git puts on a name holding a special
-// character. It strips no "b/", because a "rename to" line carries no such
-// prefix and a real top-level directory named b would lose its name.
-func unquotePath(field string) (string, error) {
-	if !strings.HasPrefix(field, `"`) {
-		return field, nil
-	}
-	name, err := strconv.Unquote(field)
-	if err != nil {
-		return "", fmt.Errorf("unquoting diff path %s: %w", field, err)
-	}
-	return name, nil
+	return srcpath.FromSlash(strings.TrimPrefix(field, "b/")), nil
 }
 
 // parseHunkHeader reads the new-side start line and line count out of a
@@ -1390,14 +1355,21 @@ var configOverrides = []string{
 // headers are read, so whatever the cells hold does not matter.
 var diffFlags = []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/"}
 
-// renameFlags select only the files git pairs with a file the diff deleted. A
-// kept file is never a source, so a copy whose original stays is not selected.
+// wholeFileFlags split a rename into a delete and an add, so a moved file
+// arrives as an add with every line.
+var wholeFileFlags = []string{"--no-renames", "--diff-filter=ACM"}
+
+// followMovesFlags compare a file git pairs with a file the diff deleted
+// against that file. A kept file is never a source, so a copy whose original
+// stays is an add with every line.
 //
-// Both numbers are git's own defaults, pinned because the repository's
-// diff.renames and diff.renameLimit would otherwise decide the answer (ADR
-// 0016). Past the limit git stops comparing contents and still exits 0, so the
-// files it leaves unpaired are missing here and keep every line.
-var renameFlags = []string{"--find-renames=50%", "-l1000", "--diff-filter=R"}
+// All three values are git's own defaults, pinned because the repository's
+// diff.renames, diff.renameLimit and diff.interHunkContext would otherwise
+// decide the answer (ADR 0016). The last one fuses nearby hunks even under -U0,
+// and every line between two edits would then read as touched. Past the rename
+// limit git stops comparing contents and still exits 0, and the files it leaves
+// unpaired are adds with every line.
+var followMovesFlags = []string{"--find-renames=50%", "-l1000", "--inter-hunk-context=0", "--diff-filter=ACMR"}
 
 // rawFlags harden the `--raw` listing, which carries no prefixes.
 var rawFlags = []string{"diff", "--no-color", "--no-ext-diff", "--raw"}

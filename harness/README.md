@@ -130,6 +130,12 @@ The changed set is the files the change adds, copies or modifies. A rename count
 an add, so an edit made while renaming reaches its linter. `--since <ref>` diffs the working tree
 against the merge base of `HEAD` and the ref, the base the filter scopes findings against.
 
+That rename rule decides which files are linted, not which findings block. The filter compares a
+file git pairs with a deleted one against that file, so only the lines added or edited in the move
+are in scope. Pairing needs 50% similarity and stops at git's rename limit, pinned at 1000. A moved
+file left unpaired, because it was rewritten too heavily or the change is past the limit, counts in
+full, so old findings in it block. The run does not say when that happens.
+
 During an uncommitted merge, when `MERGE_HEAD` exists, `--staged` lints only the staged files that
 differ from both `HEAD` and `MERGE_HEAD`: conflict resolutions and edits made while merging. Against
 `HEAD` alone a merge commit's index holds everything the incoming side brought, which on a
