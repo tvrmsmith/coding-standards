@@ -89,6 +89,11 @@ over what a target repo already decided. The console path this replaced never sa
 diagnostic, so honouring them keeps adoption invisible rather than making the C# half louder than
 the repo's own build.
 
+**Amended 2026-12-31.** A `DiagnosticSuppressor` also writes `inSource`, and its result is dropped
+too, though it need not be the target repo's decision: ours suppresses CA1505 on an EF Core migration
+class with a generated half, whose score nobody can fix in the reported file. See
+[PR 286](https://github.com/tvrmsmith/coding-standards/pull/286).
+
 A rule tagged `NotConfigurable` is the exception. Its descriptor declares that a waiver is its only
 exception, and Roslyn already ignores every severity entry, `NoWarn`, rule set and `#pragma` for it.
 A `[SuppressMessage]` is the one in-source route the tag leaves open, so the target repo's in-source
