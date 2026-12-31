@@ -71,15 +71,29 @@ func TestFollowingMovesIgnoresTheRepositorysRenameConfig(t *testing.T) {
 	}
 }
 
-func TestFollowingMovesIgnoresTheRepositorysHunkContextConfig(t *testing.T) {
-	before := movedFile("alpha", "// before")
-	after := strings.Replace(movedFile("alpha", "// after"), "// alpha 30\n", "// edited\n", 1)
-	repo, dir := movesRepo(t, map[string]string{"Old.cs": before}, map[string]string{"New.cs": after})
-	fixtureGit(t, dir, "config", "diff.interHunkContext", "100")
+// The tail swaps two blocks, which the diff algorithms report differently, and
+// inserts a block whose first line also opens the next one, which the indent
+// heuristic places.
+func TestFollowingMovesIgnoresTheRepositorysHunkShapeConfig(t *testing.T) {
+	before := movedFile("alpha", "// before") + "x\n{\n}\ny\n{\n}\n" + "// doc\nvoid A()\n\n// doc\nvoid C()\n"
+	after := movedFile("alpha", "// after") + "y\n{\n}\nx\n{\n}\n" + "// doc\nvoid A()\n\n// doc\nvoid B()\n\n// doc\nvoid C()\n"
+	want := map[srcpath.Path][]int{"New.cs": {20, 41, 44, 50, 51, 52}}
 
-	want := map[srcpath.Path][]int{"New.cs": {20, 30}}
-	if got := followedMoves(t, repo); !maps.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("touched lines are %v, want %v", got, want)
+	for _, setting := range [][2]string{
+		{"diff.interHunkContext", "100"},
+		{"diff.algorithm", "patience"},
+		{"diff.custom.algorithm", "patience"},
+		{"diff.indentHeuristic", "false"},
+	} {
+		t.Run(setting[0], func(t *testing.T) {
+			repo, dir := movesRepo(t, map[string]string{"Old.cs": before}, map[string]string{"New.cs": after})
+			writeFixtureFile(t, dir, ".git/info/attributes", "*.cs diff=custom\n")
+			fixtureGit(t, dir, "config", setting[0], setting[1])
+
+			if got := followedMoves(t, repo); !maps.EqualFunc(got, want, slices.Equal) {
+				t.Errorf("touched lines are %v, want %v", got, want)
+			}
+		})
 	}
 }
 

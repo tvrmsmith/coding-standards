@@ -1363,13 +1363,17 @@ var wholeFileFlags = []string{"--no-renames", "--diff-filter=ACM"}
 // against that file. A kept file is never a source, so a copy whose original
 // stays is an add with every line.
 //
-// All three values are git's own defaults, pinned because the repository's
-// diff.renames, diff.renameLimit and diff.interHunkContext would otherwise
-// decide the answer (ADR 0016). The last one fuses nearby hunks even under -U0,
-// and every line between two edits would then read as touched. Past the rename
-// limit git stops comparing contents and still exits 0, and the files it leaves
-// unpaired are adds with every line.
-var followMovesFlags = []string{"--find-renames=50%", "-l1000", "--inter-hunk-context=0", "--diff-filter=ACMR"}
+// The values are git's own defaults, pinned because repository config would
+// otherwise decide the answer (ADR 0016). diff.renames and diff.renameLimit
+// decide which files are paired. Past that limit git stops comparing contents
+// and still exits 0, and the files it leaves unpaired are adds with every line.
+// diff.interHunkContext fuses nearby hunks even under -U0, so every line between
+// two edits would read as touched. diff.algorithm, a diff driver's own algorithm
+// and diff.indentHeuristic choose between equally valid diffs of one edit.
+var followMovesFlags = []string{
+	"--find-renames=50%", "-l1000", "--diff-filter=ACMR",
+	"--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic",
+}
 
 // rawFlags harden the `--raw` listing, which carries no prefixes.
 var rawFlags = []string{"diff", "--no-color", "--no-ext-diff", "--raw"}
