@@ -53,6 +53,13 @@ and a no-mistakes run lints a rebased tree the waiver was never spent against. S
 [PR 151](https://github.com/tvrmsmith/coding-standards/pull/151) and
 [PR 156](https://github.com/tvrmsmith/coding-standards/pull/156).
 
+**Amended 2026-12-31.** The report leads with the code fix: change the code so the rule no longer
+fires, even when the code was already safe. A waiver is for a finding that no reasonable code change
+clears, it needs a person's approval, and its reason names the code change that was considered and why
+it does not work. The waive commands follow that text, one per finding, each naming its path in
+absolute form so it runs from any folder in the repo. The log still records the path relative to the
+root. See [issue 290](https://github.com/tvrmsmith/coding-standards/issues/290).
+
 Exit 0 means nothing survived, 1 means the tool broke, 2 means a finding survived.
 
 ## Why blocking, and why now
@@ -147,10 +154,10 @@ problem, which is why every id stays at `Warning` and the harness sets its own e
 `git commit --no-verify` is the only override available today. It skips every hook, and agents are
 instructed never to use it.
 
-An agent hits the false positive, so an agent has to be able to clear it. The property worth
-protecting is not that an agent cannot waive, it is that a human can see what it waived. Append-only
-gives that: nothing is ever rewritten, so reading the log top to bottom shows every waiver recorded
-and every one spent, with its reason.
+An agent hits the finding, so an agent has to be able to record the waiver, once a person approves
+it. Nothing in the tool checks that approval, so the property worth protecting is that a human can
+see what was waived. Append-only gives that: nothing is ever rewritten, so reading the log top to
+bottom shows every waiver recorded and every one spent, with its reason.
 
 The threat model is an instruction-following agent, not an adversary. A log outside the repo is
 enough. The store attempts no tamper-proofing.

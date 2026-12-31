@@ -87,9 +87,8 @@ status=0
 if [ $status -eq 2 ]; then
   echo >&2
   echo "pre-commit: personal coding standards found errors in the staged changes." >&2
-  echo "  Fix them. Past a genuine false positive, run the waive command the finding printed," >&2
-  echo "  exactly as printed: it names the binary by full path because lint-changed is not on PATH." >&2
-  echo "  One rule, one path, one use, logged under XDG_STATE_HOME so it can be audited." >&2
+  echo "  The report above says how to clear them. A waiver covers one rule on one path, once, and is" >&2
+  echo "  logged under XDG_STATE_HOME so it can be audited." >&2
   echo "  SKIP_TVRMSMITH_LINT=1 / --no-verify skip every hook and are not the route to take." >&2
 elif [ $status -ne 0 ]; then
   echo >&2

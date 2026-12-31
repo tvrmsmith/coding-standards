@@ -708,8 +708,9 @@ proof, or a condition on the hook's own properties that changes what its diagnos
 compiles, such as a `Compile Remove` of a changed file. A reviewer reads that as code written to
 get past the hook, not as a setting.
 
-When one of these rules reaches the hook, `lint-changed` says a waiver is the only way to ask for
-an exception before it prints the waive command.
+When one of these rules reaches the hook, `lint-changed` says to change the code first, then that a
+waiver is the only way to ask for an exception when no code change clears it, and then prints the
+waive command.
 
 The tag also makes the rule ignore the `none` lines changed-files scoping writes, so the scope
 script marks the build and each changed file, and `ChangedFileScope.Reports` reads those marks

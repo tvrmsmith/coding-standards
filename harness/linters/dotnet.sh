@@ -18,8 +18,9 @@
 # people wrote and no previously-succeeding build may start failing. The build's verdict is still
 # the build's; the blocking verdict is the filter's.
 #
-# Past a genuine false positive there is one route, and `lint-changed` prints the exact command
-# for it. Waivers are one-shot, carry a reason, and live in a log outside the repo.
+# Past a finding no reasonable code change clears there is one route, a waiver, and `lint-changed`
+# prints the exact command for it. Waivers are one-shot, carry a reason, and live in a log outside
+# the repo.
 #
 # Unlike the other two branches, this one refuses rather than skips when it cannot do its job. In
 # an adopted repo a missing dotnet, a missing analyzer props file, a missing Go toolchain or a

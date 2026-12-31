@@ -136,7 +136,7 @@ func runFilter(fa FilterArgs, stdout, stderr io.Writer) int {
 	}
 
 	if len(kept) > 0 {
-		reportKept(stdout, stderr, waiveBinary(), kept)
+		reportKept(stdout, stderr, waiveBinary(), repo.Root(), kept)
 		return 2
 	}
 
@@ -201,23 +201,38 @@ func (s survivor) waivePath() srcpath.Path {
 	return s.locations[0].Path
 }
 
+// fixFirst goes before the waive commands. It is the only copy of this text, so
+// the pre-commit hook points at the report instead of repeating it.
+const fixFirst = `
+Change the code so the rule no longer fires. That is the expected fix even when the code was already safe.
+A waiver is for a finding that no reasonable code change clears. It needs a person's approval: stop work until they answer.
+The waiver's reason names the code change that was considered and why it does not work.
+
+`
+
 // reportKept prints stdout's one machine-readable line per surviving
 // finding, at its first in-scope location, and nothing else. The consumer is
 // no-mistakes' lint.extra_linters, which reads this stream with one regex
 // across every language, so one line per finding and no second shape is what
-// makes that one regex possible. The waive command that would clear each one
-// goes to stderr instead, the stream everything that is not a finding
-// already lives on, preceded for an unconfigurable rule by the line saying a
-// waiver is its only exception.
-func reportKept(stdout, stderr io.Writer, bin string, kept []survivor) {
+// makes that one regex possible. Everything else goes to stderr after the
+// findings: the code fix first, then a line for each unconfigurable rule saying
+// a waiver is its only exception, then the waive commands.
+func reportKept(stdout, stderr io.Writer, bin string, root srcpath.Root, kept []survivor) {
 	for _, s := range kept {
 		loc := firstLocation(s)
 		_, _ = fmt.Fprintf(stdout, "%s:%d:%d: %s: %s\n", loc.Path, loc.StartLine, loc.StartColumn, s.finding.Rule, flatten(s.finding.Message))
-		if s.finding.Unconfigurable {
-			_, _ = fmt.Fprintf(stderr, "%s cannot be switched off by #pragma, [SuppressMessage], .editorconfig, .globalconfig, NoWarn or a rule set. A waiver is the only way to ask for an exception:\n", s.finding.Rule)
+	}
+	_, _ = fmt.Fprint(stderr, fixFirst)
+	noted := map[string]bool{}
+	for _, s := range kept {
+		if s.finding.Unconfigurable && !noted[s.finding.Rule] {
+			noted[s.finding.Rule] = true
+			_, _ = fmt.Fprintf(stderr, "%s cannot be switched off by #pragma, [SuppressMessage], .editorconfig, .globalconfig, NoWarn or a rule set. When no code change clears it, a waiver is the only way to ask for an exception.\n", s.finding.Rule)
 		}
+	}
+	for _, s := range kept {
 		_, _ = fmt.Fprintf(stderr, "%s waive --language %s%s --rule %s --reason \"<why>\"\n",
-			bin, s.finding.Language, pathFlag(s.waivePath()), s.finding.Rule)
+			shellQuote(bin), s.finding.Language, pathFlag(root, s.waivePath()), s.finding.Rule)
 	}
 }
 
@@ -242,12 +257,18 @@ func flatten(msg string) string {
 }
 
 // pathFlag is the --path the printed command carries, or nothing at all for a
-// finding with no location to name.
-func pathFlag(path srcpath.Path) string {
+// finding with no location to name. It is absolute because waive resolves a
+// relative one against the folder it runs in.
+func pathFlag(root srcpath.Root, path srcpath.Path) string {
 	if path == "" {
 		return ""
 	}
-	return " --path " + string(path)
+	return " --path " + shellQuote(root.Abs(path))
+}
+
+// shellQuote makes s one literal word to a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // waiveBinary is the absolute path of the running binary, so the command the

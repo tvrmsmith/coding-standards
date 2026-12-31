@@ -148,7 +148,9 @@ Output is one shape across all three, whatever the linter's own format was. `lin
 one line per surviving finding to stdout, `path:line:column: RULE: message`, repo-relative, and
 nothing else; every header, diagnostic and waive command goes to stderr. One line per surviving
 finding is what lets one regex read all three languages, which is what no-mistakes'
-`lint.extra_linters` consumes.
+`lint.extra_linters` consumes. After the findings, stderr says to change the code so the rule no
+longer fires, then when a waiver is the right route, then lists the waive commands together, one per
+finding. That text lives only in `lint-changed`; the pre-commit hook points at it.
 
 ### The run log
 
@@ -360,7 +362,8 @@ A diagnostic the target repo already turned off with a `#pragma` or a `[Suppress
 dropped before scoping. `ErrorLog` reports those where the console never printed them, and that
 repo's decision stands. One our own `DiagnosticSuppressor` turned off, `CA1505` on an EF Core
 migration with a generated half, is dropped the same way. The exception is a rule whose descriptor carries the `NotConfigurable` tag:
-it is kept, and the report says a waiver is the only way to ask for an exception. The diagnostics
+it is kept, and the report says that when no code change clears it, a waiver is the only way to ask
+for an exception. The diagnostics
 build also passes `RunAnalyzers` and `RunAnalyzersDuringBuild` as `true`, so a project that turns
 its analyzers off still reports to the hook. A project can take a global property back with
 `TreatAsLocalProperty`, or remove the injected analyzers from its body, so `diagnostics-pass.targets`
@@ -388,9 +391,9 @@ the commit when another placed results. Only a URI outside the repo counts, beca
 the report describes another tree. Roslyn writes CS1701, CS8021 and the command-line CS2xxx
 warnings at no location at all, reports a whole-document diagnostic with no region, and names
 generated documents that were never written to disk; those results are dropped and the commit goes
-on. A report carrying no results at all is still a clean pass. And the one route past a false
-positive is a waiver, one rule on one path, used once, with a reason, recorded in a log outside the
-repo; `lint-changed` prints the exact command. A waiver is spent only on a run that ends clean, in
+on. A report carrying no results at all is still a clean pass. And the one route past a finding
+no reasonable code change clears is a waiver, one rule on one path, used once, with a reason,
+recorded in a log outside the repo; `lint-changed` prints the exact command. A waiver is spent only on a run that ends clean, in
 every language the commit touches, so a waived finding on a commit that blocked on something else
 costs nothing.
 
@@ -467,12 +470,17 @@ recognises it instead of shuffling it aside and chaining to itself.
 
 ## Escape hatches
 
-Past a genuine false positive on the .NET side, record a waiver rather than skipping the hook.
-`lint-changed` prints the exact command for each finding that blocked, and it prints the binary by
-full path, since the hook builds it into the cache directory and never puts it on `PATH`:
+Change the code so the rule no longer fires, even when it was already safe. A waiver is for a finding
+that no reasonable code change clears. It needs a person's approval, and its reason names the code
+change that was considered and why it does not work. Record one rather than skipping the hook.
+
+`lint-changed` prints the command for each finding that blocked, and it works from any folder in the
+repo. The binary is a full path, since the hook builds it into the cache directory and never puts it
+on `PATH`. `--path` is absolute, and the log records it relative to the repo root. Both are quoted
+for the shell. Fill in the reason before running it:
 
 ```sh
-/path/to/lint-changed waive --language <lang> --path <path> --rule <rule> --reason <why>
+'/path/to/lint-changed' waive --language <lang> --path '/path/to/repo/<path>' --rule <rule> --reason "<why>"
 ```
 
 `--path` is the one flag the printed command may leave out. An analyzer load failure is reported at
