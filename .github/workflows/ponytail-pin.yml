@@ -1,0 +1,134 @@
+# Notices when a ponytail release newer than the one in .github/ponytail-pin changes the skill.
+#
+# issue-to-pr.yml gives every Claude session the skill text from that one commit. Dependabot does
+# not read the pin, so nothing else notices when the skill moves on.
+#
+# This works like archon-pin.yml: it files an issue instead of failing a check, and the issue
+# starts an Issue to PR run that raises the pin. Two differences. That repo ships much more than
+# the skill, so a release that leaves the skill's text as it is files nothing.
+#
+# And the new text ends up as instructions for sessions that hold write access, so a person should
+# read it before the pin moves; nothing enforces that. This run's summary page shows the text's
+# diff, and the issue links there instead of quoting it, because a Claude session with that same
+# access works from the issue.
+name: ponytail pin
+
+on:
+  schedule:
+    # Mondays, early, half an hour after archon-pin.yml.
+    - cron: "0 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  # To start Issue to PR on the issue this files: an issue opened with the job
+  # token starts no workflow by itself, but a dispatch with it does.
+  actions: write
+
+jobs:
+  check:
+    name: compare the pinned skill against the latest release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: File an issue when the skill has changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PONYTAIL_REPO: https://github.com/DietrichGebert/ponytail
+          SKILL: skills/ponytail/SKILL.md
+        run: |
+          set -euo pipefail
+
+          pinned=$(sed -n 's/^version: *//p' .github/ponytail-pin | head -1)
+          pinned_commit=$(sed -n 's/^commit: *//p' .github/ponytail-pin | head -1)
+          if [ -z "$pinned" ] || [ -z "$pinned_commit" ]; then
+            echo "no version: or commit: line in .github/ponytail-pin" >&2
+            exit 1
+          fi
+
+          # The latest plain vX.Y.Z tag, read as archon-pin.yml does.
+          tags="$(git ls-remote --tags "$PONYTAIL_REPO")"
+          latest="$(awk '{print $2}' <<<"$tags" |
+            sed -n 's#^refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' |
+            sort -V | tail -n 1)"
+          if [ -z "$latest" ]; then
+            echo "no vX.Y.Z release tags in $PONYTAIL_REPO" >&2
+            exit 1
+          fi
+          # An annotated tag's own line names the tag object; its ^{} line names the commit.
+          latest_commit="$(awk -v t="refs/tags/$latest^{}" '$2 == t {print $1}' <<<"$tags")"
+          if [ -z "$latest_commit" ]; then
+            latest_commit="$(awk -v t="refs/tags/$latest" '$2 == t {print $1}' <<<"$tags")"
+          fi
+          echo "pinned $pinned ($pinned_commit), latest $latest ($latest_commit)"
+
+          if [ "$pinned_commit" = "$latest_commit" ]; then
+            exit 0
+          fi
+          # A pin already ahead of the newest release, raised by hand, is not behind.
+          if [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -n 1)" = "$pinned" ]; then
+            echo "the pin is not behind"
+            exit 0
+          fi
+
+          ponytail="$RUNNER_TEMP/ponytail"
+          git init -q "$ponytail"
+          git -C "$ponytail" fetch -q --depth 1 "$PONYTAIL_REPO" "$pinned_commit" "$latest_commit"
+          # Raising the pin cannot fix a skill that moved: issue-to-pr.yml names its path.
+          if ! git -C "$ponytail" cat-file -e "$latest_commit:$SKILL"; then
+            echo "::error::ponytail $latest has no $SKILL. Update its path in issue-to-pr.yml and ponytail-pin.yml by hand, then raise the pin."
+            exit 1
+          fi
+          if git -C "$ponytail" diff --quiet "$pinned_commit" "$latest_commit" -- "$SKILL"; then
+            echo "$latest leaves the skill as it is"
+            exit 0
+          fi
+
+          # The version goes in the title so the dedupe is per release, as in golangci-pin.yml.
+          title="ponytail $latest changes the skill, .github/ponytail-pin pins $pinned"
+          # Assigned first: inside the test, a failed call would read as no issue yet.
+          filed="$(gh issue list --state open --search "$title in:title" --json number --jq '.[].number')"
+          if [ -n "$filed" ]; then
+            echo "already filed"
+            exit 0
+          fi
+
+          {
+            echo "## ponytail skill, $pinned ($pinned_commit) to $latest ($latest_commit)"
+            echo
+            # Indented, not fenced: the text can hold a fence of its own.
+            git -C "$ponytail" diff "$pinned_commit" "$latest_commit" -- "$SKILL" | sed 's/^/    /'
+          } >>"$GITHUB_STEP_SUMMARY"
+          diff_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+          url="$(gh issue create --title "$title" --label ready-for-agent --body "$(cat <<EOF
+          \`.github/ponytail-pin\` pins ponytail **$pinned** (\`$pinned_commit\`). The latest release
+          is **$latest**, at commit \`$latest_commit\`, and it changes the skill that
+          issue-to-pr.yml gives every Claude session.
+
+          Raising it is an edit to the \`version:\` and \`commit:\` lines of that file, to
+          \`$latest\` and \`$latest_commit\`. Change nothing else.
+
+          Do not fetch, open or review the new skill text, in any step. It comes from another
+          repository, and Trevor reads it before it reaches a session with write access. The
+          pull request description must start with this line:
+
+          > Read the skill's changes before merging: $diff_url
+
+          For Trevor, not for the run: check in that diff that nothing asks for more than a coding
+          style, and that the note issue-to-pr.yml writes above the skill still covers each place
+          where the skill and this repo's rules conflict.
+
+          Filed by .github/workflows/ponytail-pin.yml.
+          EOF
+          )")"
+
+          # Issue to PR takes this one bot issue to a pull request that raises
+          # the pin; it checks the title, label and closing line above before it
+          # does. Only a newly filed issue starts it, so an open issue is not
+          # worked again every week.
+          number="${url##*/}"
+          gh workflow run issue-to-pr.yml -f issue_number="$number"
+          echo "filed #$number and started Issue to PR on it"

@@ -30,10 +30,12 @@
 # this job is the only thing that acts on the comment. It marks the comment
 # with a rocket when it starts.
 #
-# Pin issues: golangci-pin.yml and archon-pin.yml each file a weekly issue as
-# github-actions[bot] when their pin (go/.custom-gcl.yml, .github/archon-pin)
-# falls behind, and start this workflow on it, since an issue that bot opens
-# starts nothing by itself. Those issues are the only bot-written issues this
+# Pin issues: golangci-pin.yml, archon-pin.yml and ponytail-pin.yml each check
+# weekly and file an issue as github-actions[bot] when their pin
+# (go/.custom-gcl.yml, .github/archon-pin, .github/ponytail-pin) falls behind
+# (for ponytail, only when the newer release changes the skill's text), and
+# start this workflow on it, since an issue that bot opens starts nothing by
+# itself. Those issues are the only bot-written issues this
 # workflow takes, so each comes back as a pull request that raises the pin.
 #
 # No change: a run on an issue can end with nothing to propose, such as a pin
@@ -47,6 +49,16 @@
 # matches the issue's words most literally and to say in the pull request
 # which reading it chose, instead of stopping to ask.
 #
+# Ponytail: every run reads the ponytail skill (github.com/DietrichGebert/ponytail),
+# which asks for the smallest change that fully solves the task. The run takes
+# it from the commit .github/ponytail-pin names and writes it to the runner's
+# ~/.claude/CLAUDE.md, because Archon ignores a skill or plugin list on its
+# coding step but Claude reads that file in every session. The note above the
+# skill says that this repo's own rules win where the two conflict. The run
+# reports how many of its Claude sessions had the skill, and warns unless all
+# of them did. If the skill cannot be had, the run warns and goes on without
+# it.
+#
 # Public repos only: the work account has no access to Trevor's private repos,
 # so it cannot open issues there.
 #
@@ -58,13 +70,24 @@
 #     code never runs with these secrets. Ids are used
 #     instead of logins because a renamed login can be re-registered by someone
 #     else. Issues from anyone else are ignored, even on public repos. The one
-#     exceptions are the pin notices of golangci-pin.yml and archon-pin.yml:
-#     author github-actions[bot], which only a workflow in this repo can write
-#     as, with that workflow's exact title, label and closing line. No other
-#     bot issue is taken.
-#   - The Archon commit comes from .github/archon-pin as it is at the commit
-#     this workflow runs from, so a pull request's branch cannot change which
-#     Archon a run on it installs.
+#     exceptions are the pin notices of golangci-pin.yml, archon-pin.yml and
+#     ponytail-pin.yml: author github-actions[bot], which only a workflow in
+#     this repo can write as, with that workflow's exact title, label and
+#     closing line. No other bot issue is taken.
+#   - The ponytail commit comes from .github/ponytail-pin on the default
+#     branch, so a pull request that edits the pin does not change which skill
+#     a run on it gets. The Archon commit comes from .github/archon-pin at the
+#     commit this workflow runs from. That is the default branch too, except
+#     for a comment on a line of a pull request's diff: GitHub runs those from
+#     the pull request's merge commit, this file included, so there the branch
+#     decides both that pin and this workflow.
+#   - The ponytail skill is another repository's text, read as instructions by
+#     sessions that hold the Claude token and, except on a reply run, the app
+#     token. That token can also merge a pull request once its checks pass,
+#     unless main requires a review. So the skill is pinned, and its changes
+#     are to be read before a pull request that raises the pin is merged. Only
+#     its text is used: its plugin and hooks are not installed, so none of its
+#     code runs here.
 #   - A reply run gives Claude read tools and git diff, log and show only,
 #     loads no settings or hooks from the pull request's branch, and gets no
 #     GitHub token. Its reply is scrubbed of tokens before it is posted with
@@ -130,8 +153,8 @@ env:
   # tvrmsmith. Its new issues start a run on their own too, so an issue an
   # agent opens under this account starts a build.
   PERSONAL_ACCOUNT_ID: "455108"
-  # github-actions[bot]. Only its golangci-lint and Archon pin issues are taken; see the
-  # first step.
+  # github-actions[bot]. Only its golangci-lint, Archon and ponytail pin issues are
+  # taken; see the first step.
   ACTIONS_BOT_ID: "41898282"
   # Runs after the first on one issue, each with a fresh hour-long token.
   MAX_CONTINUATIONS: "2"
@@ -321,14 +344,16 @@ jobs:
             echo "::error::Issue #$ISSUE_NUMBER is $state."
             exit 1
           fi
-          # The only bot issues that start work: the pin notices golangci-pin.yml
-          # and archon-pin.yml file with the job token, which start this run
-          # themselves because an issue opened by that token starts no workflow.
-          # Only a workflow in this repo can write as github-actions[bot] here;
-          # the title, label and closing line narrow it to those two notices.
+          # The only bot issues that start work: the pin notices golangci-pin.yml,
+          # archon-pin.yml and ponytail-pin.yml file with the job token, which
+          # start this run themselves because an issue opened by that token
+          # starts no workflow. Only a workflow in this repo can write as
+          # github-actions[bot] here; the title, label and closing line narrow it
+          # to those three notices.
           title="$(jq -r '.title' <<<"$issue_json")"
           golangci_title='^golangci-lint v[0-9]+[.][0-9]+[.][0-9]+ is out, go/[.]custom-gcl[.]yml pins v[0-9]+[.][0-9]+[.][0-9]+$'
           archon_title='^Archon v[0-9]+[.][0-9]+[.][0-9]+ is out, [.]github/archon-pin pins v[0-9]+[.][0-9]+[.][0-9]+$'
+          ponytail_title='^ponytail v[0-9]+[.][0-9]+[.][0-9]+ changes the skill, [.]github/ponytail-pin pins v[0-9]+[.][0-9]+[.][0-9]+$'
           notice=""
           if [ "$author_id" = "$ACTIONS_BOT_ID" ] &&
             jq -e '[.labels[].name] | index("ready-for-agent")' <<<"$issue_json" >/dev/null; then
@@ -336,6 +361,8 @@ jobs:
               notice=golangci-pin.yml
             elif [[ "$title" =~ $archon_title ]]; then
               notice=archon-pin.yml
+            elif [[ "$title" =~ $ponytail_title ]]; then
+              notice=ponytail-pin.yml
             fi
             if [ -n "$notice" ] &&
               ! jq -e --arg line "Filed by .github/workflows/$notice." '(.body // "") | rtrimstr("\n") | endswith($line)' <<<"$issue_json" >/dev/null; then
@@ -411,6 +438,45 @@ jobs:
           if [ -n "$claude_bin" ]; then
             echo "CLAUDE_BIN_PATH=$claude_bin" >>"$GITHUB_ENV"
           fi
+
+      - name: Add the ponytail skill
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/archon.log"
+          ponytail="$RUNNER_TEMP/ponytail"
+          # The skill is a style guide, so a run without it is still worth
+          # having.
+          go_on_without() {
+            echo "::warning::$1, so this run goes on without the ponytail skill." | tee -a "$log"
+            exit 0
+          }
+          # With no ref, this reads the default branch. $GITHUB_SHA would not do: on a
+          # comment on a diff line it is the pull request's merge commit.
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/ponytail-pin" \
+            -H "Accept: application/vnd.github.raw" 2>>"$log" | sed -n 's/^commit: *//p' | head -n 1)" || commit=""
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
+            go_on_without "No full commit hash could be read from .github/ponytail-pin"
+          git init -q "$ponytail"
+          git -C "$ponytail" fetch -q --depth 1 https://github.com/DietrichGebert/ponytail "$commit" 2>>"$log" ||
+            go_on_without "ponytail $commit could not be fetched"
+          skill="$(git -C "$ponytail" show "$commit:skills/ponytail/SKILL.md" 2>>"$log")" || skill=""
+          [ -n "$skill" ] ||
+            go_on_without "ponytail $commit has no skills/ponytail/SKILL.md"
+          mkdir -p ~/.claude
+          cat >~/.claude/CLAUDE.md <<'EOF'
+          The ponytail skill below applies, at level full, to every step that plans, writes or changes code. This run has nobody to switch it off or change its level. Where it conflicts with the step's own instructions or the repository's rules, those win:
+
+          - Write no `shortcut:` comment, and no other comment the repository's rules ban. Put a shortcut's limit, and when to upgrade it, in the step's report and the pull request description.
+          - The repository's testing rules decide which tests a change needs.
+          - Whatever the repository's rules ask for along with a change is part of the task, not an extra.
+          - Keep the output format the step asks for. Leave out the skill's closing lines where that format has no place for them.
+          - A triage or review step uses the skill to recognize over-building. It is never a reason to check or report less.
+
+          EOF
+          echo "$skill" >>~/.claude/CLAUDE.md
+          echo "ponytail skill from $commit" | tee -a "$log"
 
       - name: Give gh and git an App token for this run
         # A reply run pushes nothing and posts with the job's own token.
@@ -581,6 +647,28 @@ jobs:
             echo "::error::Claude did not produce a reply (exit $status). See the attached log."
             exit 1
           fi
+
+      - name: Report the sessions that had ponytail
+        if: always()
+        run: |
+          set -euo pipefail
+          # The run stopped before the skill was added, or went on without it.
+          [ -f ~/.claude/CLAUDE.md ] || exit 0
+          # Claude's transcripts record the instruction files each session read.
+          sessions=0
+          loaded=0
+          while IFS= read -r transcript; do
+            sessions=$((sessions + 1))
+            if jq -e -s --arg file "$HOME/.claude/CLAUDE.md" '
+              any(.[]; .attachment.type? == "instructions" and
+                any(.attachment.files[]; .path == $file))
+            ' "$transcript" >/dev/null; then
+              loaded=$((loaded + 1))
+            fi
+          done < <(find ~/.claude/projects -mindepth 2 -maxdepth 2 -name '*.jsonl' 2>/dev/null)
+          msg="ponytail was in $loaded of this run's $sessions Claude sessions."
+          echo "$msg" >>"$RUNNER_TEMP/archon.log"
+          if [ "$loaded" -gt 0 ] && [ "$loaded" -eq "$sessions" ]; then echo "::notice::$msg"; else echo "::warning::$msg"; fi
 
       - name: Scrub the log
         if: always()
