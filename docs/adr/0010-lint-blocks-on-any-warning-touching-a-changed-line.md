@@ -156,8 +156,8 @@ instructed never to use it.
 
 An agent hits the finding, so an agent has to be able to record the waiver, once a person approves
 it. Nothing in the tool checks that approval, so the property worth protecting is that a human can
-see what was waived. Append-only gives that: nothing is ever rewritten, so reading the log top to bottom shows every waiver recorded
-and every one spent, with its reason.
+see what was waived. Append-only gives that: nothing is ever rewritten, so reading the log top to
+bottom shows every waiver recorded and every one spent, with its reason.
 
 The threat model is an instruction-following agent, not an adversary. A log outside the repo is
 enough. The store attempts no tamper-proofing.
