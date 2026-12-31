@@ -104,6 +104,20 @@ func TestFilesSinceDiffsTheWorkingTreeAgainstTheMergeBase(t *testing.T) {
 	}
 }
 
+func TestFilesSinceKeepsTheNewSideOfARenameAndEdit(t *testing.T) {
+	repo, dir := changedFilesRepo(t)
+	fixtureGit(t, dir, "mv", "Kept.cs", "Moved.cs")
+	writeFixtureFile(t, dir, "Moved.cs", "// one\n// two\n// three\n// four\n// five\n// six\n")
+	fixtureGit(t, dir, "add", "--all")
+
+	got, err := repo.FilesSince("main")
+
+	want := []srcpath.Path{"Moved.cs"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("FilesSince returned %v, %v, want %v", got, err, want)
+	}
+}
+
 func TestFilesSinceARefThatDoesNotResolveIsNoBase(t *testing.T) {
 	repo, _ := changedFilesRepo(t)
 

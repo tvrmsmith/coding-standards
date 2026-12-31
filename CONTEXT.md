@@ -156,9 +156,10 @@ print twice and demand a second **waiver** for one line of code.
 ## In scope
 
 A finding is in scope when any of its locations holds a **touched line**. The touched-line
-definition is the one above, shared with the gate, and a finding in scope blocks the commit. A
-finding out of scope is dropped and never reported, so a legacy file you touch one line in hands you
-no backlog.
+definition is the one above, shared with the gate except for a moved file. Lint compares a file git
+pairs with a deleted one against that file, so a line that only changed path is not touched. A
+finding in scope blocks the commit. A finding out of scope is dropped and never reported, so a
+legacy file you touch one line in hands you no backlog.
 
 A few rule ids ignore scope: the ones saying the report proves nothing about the code underneath it,
 where a clean scope result would be meaningless. Three kinds reach that route. An analyzer that

@@ -11,6 +11,12 @@ The diff runs with `--no-renames`, so a rename arrives as a delete and an add, a
 renamed-and-edited file is measured at its new location. The gate then drops an added file whose
 content matches a deleted one in the same diff, so a pure `git mv` measures nothing.
 
+**Amended 2026-12-31.** Lint alone compares a file git pairs with a deleted file against that file, so
+only its added or edited lines are touched, because a line that only changed path was not written by
+the change; the gate still measures the file whole. The pairing is pinned at 50% similarity and a
+rename limit of 1000, and a file git leaves unpaired counts in full. See
+[issue 288](https://github.com/tvrmsmith/coding-standards/issues/288).
+
 Content is compared the way `-w` compares it. Per content digest, the gate counts the adds against
 the deletes carrying it.
 
