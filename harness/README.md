@@ -352,7 +352,8 @@ identity `CONTEXT.md` gives under Finding.
 
 A diagnostic the target repo already turned off with a `#pragma` or a `[SuppressMessage]` is
 dropped before scoping. `ErrorLog` reports those where the console never printed them, and that
-repo's decision stands. The exception is a rule whose descriptor carries the `NotConfigurable` tag:
+repo's decision stands. One our own `DiagnosticSuppressor` turned off, `CA1505` on an EF Core
+migration with a generated half, is dropped the same way. The exception is a rule whose descriptor carries the `NotConfigurable` tag:
 it is kept, and the report says a waiver is the only way to ask for an exception. The diagnostics
 build also passes `RunAnalyzers` and `RunAnalyzersDuringBuild` as `true`, so a project that turns
 its analyzers off still reports to the hook. A project can take a global property back with

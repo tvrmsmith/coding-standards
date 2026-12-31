@@ -49,7 +49,8 @@ internal static class SubtypeTestScope
     private static bool IsDeclaredIn(INamedTypeSymbol type, IAssemblySymbol assembly) =>
         SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly);
 
-    private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol baseType)
+    /// <summary>Whether <paramref name="baseType"/> is anywhere above <paramref name="type"/>.</summary>
+    internal static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol baseType)
     {
         for (var current = type.BaseType; current is not null; current = current.BaseType)
         {
