@@ -487,8 +487,8 @@ describe('one invocation, every language the repo is wired for', () => {
       // run surfaces the rest. Asserted as the whole of stdout, in dispatch order.
       assert.equal(stdout, bothPorcelain)
       // One filter reads both reports, so each waive hint takes its language from its own finding.
-      assert.match(stderr, /waive --language ts --path main\.ts --rule no-unused-vars /)
-      assert.match(stderr, /waive --language go --path main\.go --rule gorule /)
+      assert.match(stderr, /waive --language ts --path '\/.*\/main\.ts' --rule no-unused-vars /)
+      assert.match(stderr, /waive --language go --path '\/.*\/main\.go' --rule gorule /)
     } finally {
       f.cleanup()
     }

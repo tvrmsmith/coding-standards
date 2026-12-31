@@ -53,6 +53,13 @@ and a no-mistakes run lints a rebased tree the waiver was never spent against. S
 [PR 151](https://github.com/tvrmsmith/coding-standards/pull/151) and
 [PR 156](https://github.com/tvrmsmith/coding-standards/pull/156).
 
+**Amended 2026-12-31.** The report leads with the code fix: change the code so the rule no longer
+fires, even when the code was already safe. A waiver is for a finding that no reasonable code change
+clears, it needs a person's approval, and its reason names the code change that was considered and why
+it does not work. The waive commands follow that text, one per finding, each naming its path in
+absolute form so it runs from any folder in the repo. The log still records the path relative to the
+root. See [issue 290](https://github.com/tvrmsmith/coding-standards/issues/290).
+
 Exit 0 means nothing survived, 1 means the tool broke, 2 means a finding survived.
 
 ## Why blocking, and why now

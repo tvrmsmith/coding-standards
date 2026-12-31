@@ -11,8 +11,8 @@
 #
 # This blocks, on ADR 0010's convention: the filter answers 2 when a finding survived it, and this
 # branch returns 1 when it could not answer at all — a missing layering wrapper, an ESLint run that
-# blew up, a filter that would not build. Past a genuine false positive there is one route, and
-# `lint-changed` prints the exact command for it.
+# blew up, a filter that would not build. Past a finding no reasonable code change
+# clears there is one route, a waiver, and `lint-changed` prints the exact command for it.
 
 layer=${TVRMSMITH_ESLINT_LAYER:-$harness/eslint-layer.js}
 

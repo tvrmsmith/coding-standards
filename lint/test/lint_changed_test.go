@@ -3,6 +3,7 @@ package lintchanged_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -55,7 +56,7 @@ func TestWaiveCommandIsOnStderrNotStdout(t *testing.T) {
 	if res.exitCode != 2 {
 		t.Fatalf("exit code = %d, want 2\nstdout: %s\nstderr: %s", res.exitCode, res.stdout, res.stderr)
 	}
-	if !strings.Contains(res.stderr, "waive --language csharp --path Foo.cs --rule TVRM0001") {
+	if !strings.Contains(res.stderr, "waive --language csharp --path '"+f.absPath("Foo.cs")+"' --rule TVRM0001") {
 		t.Fatalf("stderr missing the waive command: %s", res.stderr)
 	}
 	if strings.Contains(res.stdout, "waive") {
@@ -86,8 +87,62 @@ func TestSuppressedUnconfigurableFindingSaysWaiverIsTheRoute(t *testing.T) {
 	if !strings.Contains(res.stderr, "only way to ask for an exception") {
 		t.Fatalf("stderr does not say a waiver is the route: %s", res.stderr)
 	}
-	if !strings.Contains(res.stderr, "waive --language csharp --path Foo.cs --rule TVRM9001") {
+	if !strings.Contains(res.stderr, "waive --language csharp --path '"+f.absPath("Foo.cs")+"' --rule TVRM9001") {
 		t.Fatalf("stderr missing the waive command: %s", res.stderr)
+	}
+}
+
+// The code fix leads: two findings print it once, before both waive commands.
+func TestCodeFixTextComesOnceBeforeEveryWaiveCommand(t *testing.T) {
+	f := newFixture(t)
+	stageEdit(f, "Foo.cs")
+
+	res := f.run(sarifDoc(
+		sarifResult("TVRM0001", "one", sarifLoc("Foo.cs", 3, 3)),
+		sarifResult("TVRM0002", "two", sarifLoc("Foo.cs", 3, 3)),
+	), filterArgs("--staged")...)
+
+	fix := "Change the code so the rule no longer fires"
+	if got := strings.Count(res.stderr, fix); got != 1 {
+		t.Fatalf("code-fix text printed %d times, want 1: %s", got, res.stderr)
+	}
+	before, after, _ := strings.Cut(res.stderr, fix)
+	if strings.Contains(before, "waive --language") || strings.Count(after, "waive --language") != 2 {
+		t.Fatalf("want both waive commands after the code-fix text: %s", res.stderr)
+	}
+}
+
+// The printed command is run by a real shell from a subfolder, because the
+// quoting and the folder it resolves --path against are what is under test.
+func TestPrintedWaiveCommandWorksFromASubfolder(t *testing.T) {
+	for _, rel := range []string{"src/Foo.cs", "src/My Foo.cs", "src/It's $HOME.cs"} {
+		t.Run(rel, func(t *testing.T) {
+			f := newFixture(t)
+			stageEdit(f, rel)
+			f.write("other/keep.txt", "")
+			doc := sarifDoc(sarifResult("TVRM0001", "no getter", sarifLoc(rel, 3, 3)))
+
+			blocked := f.run(doc, filterArgs("--staged")...)
+			command := regexp.MustCompile(`(?m)^.* waive --language .*$`).FindString(blocked.stderr)
+			if command == "" {
+				t.Fatalf("no waive command on stderr: %s", blocked.stderr)
+			}
+
+			//nolint:gosec // the command is the one this package's own build of lint-changed printed for the fixture
+			cmd := exec.Command("sh", "-c", command)
+			cmd.Dir = filepath.Join(f.root, "other")
+			cmd.Env = append(append(scrubbedEnv(), gitEnv...), "TVRMSMITH_WAIVERS="+f.waiverFile)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("running %s: %v\n%s", command, err, out)
+			}
+
+			if listed := f.run("", "waivers"); !strings.Contains(listed.stdout, " TVRM0001 "+rel+" unspent") {
+				t.Fatalf("waivers = %q, want the repo-relative path %q", listed.stdout, rel)
+			}
+			if res := f.run(doc, filterArgs("--staged")...); res.exitCode != 0 {
+				t.Fatalf("exit code = %d, want 0: the waiver did not match\nstderr: %s", res.exitCode, res.stderr)
+			}
+		})
 	}
 }
 
@@ -801,8 +856,8 @@ func TestAnalyzerLoadFailureCanBeWaived(t *testing.T) {
 	if blocked.exitCode != 2 {
 		t.Fatalf("exit code = %d, want 2\nstdout: %s\nstderr: %s", blocked.exitCode, blocked.stdout, blocked.stderr)
 	}
-	if strings.Contains(blocked.stdout, "--path") {
-		t.Fatalf("the printed command names a path the finding does not have: %s", blocked.stdout)
+	if !strings.Contains(blocked.stderr, "waive --language csharp --rule AD0001") {
+		t.Fatalf("the printed command is missing, or names a path the finding does not have: %s", blocked.stderr)
 	}
 
 	recorded := f.run("", "waive", "--language", "csharp", "--rule", "AD0001", "--reason", "broken upstream")

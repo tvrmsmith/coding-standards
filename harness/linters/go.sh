@@ -12,8 +12,8 @@
 #
 # This blocks, on ADR 0010's convention: the filter answers 2 when a finding survived it, and this
 # branch returns 1 when it could not answer at all — a missing linter binary, a golangci run that
-# blew up, a filter that would not build. Past a genuine false positive there is one route, and
-# `lint-changed` prints the exact command for it.
+# blew up, a filter that would not build. Past a finding no reasonable code change
+# clears there is one route, a waiver, and `lint-changed` prints the exact command for it.
 
 gcl=${TVRMSMITH_GCL:-$hub/go/bin/tvrmsmith-gcl}
 golangci_config=${TVRMSMITH_GOLANGCI_CONFIG:-$hub/go/golangci.yml}
