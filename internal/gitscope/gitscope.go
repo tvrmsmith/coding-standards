@@ -1,8 +1,10 @@
 // Package gitscope answers the two questions ADRs 0017 and 0014 put to git:
-// which commit the run diffs against, and which lines that diff touched. It
-// also lists the files a harness run lints, in changedfiles.go. This
-// package runs git itself rather than taking hunks from a wrapper, so `-w` and
-// `--diff-filter` are fixed in one place and no caller can get them wrong.
+// which commit the run diffs against, and which lines that diff touched. The
+// second has two readings, TouchedLines for the gate and
+// TouchedLinesFollowingMoves for lint. It also lists the files a harness run
+// lints, in changedfiles.go. This package runs git itself rather than taking
+// hunks from a wrapper, so `-w` and `--diff-filter` are fixed in one place and
+// no caller can get them wrong.
 //
 // A run that measures nothing passes, so anything able to reshape the diff
 // into something the hunk parser reads as empty is a silent green build. Four
@@ -530,7 +532,8 @@ func (r Repo) objectType(oid string) (string, error) {
 // entirely, and a method that gained a decision point on the way to its new
 // path is never scored. Decomposing the rename into a delete plus an add
 // gives the add side every line, which is what ADR 0015 means by a
-// renamed-and-edited file being "measured at its new location".
+// renamed-and-edited file being "measured at its new location". Lint wants only
+// the lines edited on the way, and asks TouchedLinesFollowingMoves for them.
 //
 // Decomposition alone would leave a pure `git mv` marking every method in the
 // moved file changed, because the add side is the whole file. So ADR 0015 also
@@ -562,19 +565,37 @@ func (r Repo) objectType(oid string) (string, error) {
 // return sites is what stops the next cause added underneath it reopening that
 // hole.
 func (r Repo) TouchedLines(base Base) (map[srcpath.Path][]int, error) {
-	touched, err := r.touchedLines(base)
+	touched, err := r.touchedLines(base, wholeFileFlags)
 	if err != nil {
 		return nil, unreadableDiff(err)
 	}
 	return touched, nil
 }
 
-func (r Repo) touchedLines(base Base) (map[srcpath.Path][]int, error) {
+// TouchedLinesFollowingMoves is TouchedLines with one difference: a file git
+// pairs with a file the same diff deleted is compared with that file, so a line
+// that only changed path is not touched. A file git does not pair keeps every
+// line.
+//
+// lint-changed asks this one, because ADR 0010 blocks on a line the change
+// touched and a move writes no line. The gate keeps asking TouchedLines, because
+// ADR 0015 measures a renamed-and-edited file whole at its new location.
+func (r Repo) TouchedLinesFollowingMoves(base Base) (map[srcpath.Path][]int, error) {
+	touched, err := r.touchedLines(base, followMovesFlags)
+	if err != nil {
+		return nil, unreadableDiff(err)
+	}
+	return touched, nil
+}
+
+// touchedLines answers for both readings. selection is the flags that say which
+// files the patch names and what each is compared with.
+func (r Repo) touchedLines(base Base, selection []string) (map[srcpath.Path][]int, error) {
 	drivers, err := r.filterDrivers()
 	if err != nil {
 		return nil, err
 	}
-	args := slices.Concat(diffFlags, []string{"-w", "-U0", "--no-renames", "--diff-filter=ACM"}, cachedFlag(base), []string{base.Commit})
+	args := slices.Concat(diffFlags, []string{"-w", "-U0"}, selection, cachedFlag(base), []string{base.Commit})
 	patch, err := r.gitBlanking(drivers, args...)
 	if err != nil {
 		return nil, err
@@ -1333,6 +1354,26 @@ var configOverrides = []string{
 // any path a `.gitattributes` line marks `-diff` or `binary`. Only the hunk
 // headers are read, so whatever the cells hold does not matter.
 var diffFlags = []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/"}
+
+// wholeFileFlags split a rename into a delete and an add, so a moved file
+// arrives as an add with every line.
+var wholeFileFlags = []string{"--no-renames", "--diff-filter=ACM"}
+
+// followMovesFlags compare a file git pairs with a file the diff deleted
+// against that file. A kept file is never a source, so a copy whose original
+// stays is an add with every line.
+//
+// The values are git's own defaults, pinned because repository config would
+// otherwise decide the answer (ADR 0016). diff.renames and diff.renameLimit
+// decide which files are paired. Past that limit git stops comparing contents
+// and still exits 0, and the files it leaves unpaired are adds with every line.
+// diff.interHunkContext fuses nearby hunks even under -U0, so every line between
+// two edits would read as touched. diff.algorithm, a diff driver's own algorithm
+// and diff.indentHeuristic choose between equally valid diffs of one edit.
+var followMovesFlags = []string{
+	"--find-renames=50%", "-l1000", "--diff-filter=ACMR",
+	"--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic",
+}
 
 // rawFlags harden the `--raw` listing, which carries no prefixes.
 var rawFlags = []string{"diff", "--no-color", "--no-ext-diff", "--raw"}

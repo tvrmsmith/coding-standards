@@ -680,6 +680,79 @@ func TestSinceScopesAgainstNamedRef(t *testing.T) {
 	}
 }
 
+// numberedLines is a 40-line file whose line 20 is the one given.
+func numberedLines(line20 string) string {
+	var b strings.Builder
+	for i := 1; i <= 40; i++ {
+		if i == 20 {
+			b.WriteString(line20 + "\n")
+			continue
+		}
+		fmt.Fprintf(&b, "line%d\n", i)
+	}
+	return b.String()
+}
+
+// runBothScopes stages the change and filters doc under --staged, then commits
+// it and filters the same doc under --since the commit before.
+func runBothScopes(t *testing.T, f *fixture, doc string, check func(t *testing.T, res runResult)) {
+	t.Helper()
+	base := f.head()
+	f.git("add", "--all")
+	t.Run("staged", func(t *testing.T) { check(t, f.run(doc, filterArgs("--staged")...)) })
+	f.commitAll("change")
+	t.Run("since", func(t *testing.T) { check(t, f.run(doc, filterArgs("--since", base)...)) })
+}
+
+func TestMovedAndEditedFileBlocksOnlyOnTheEditedLine(t *testing.T) {
+	f := newFixture(t)
+	f.write("Old.cs", numberedLines("line20"))
+	f.commitAll("base")
+	f.git("rm", "--quiet", "Old.cs")
+	f.write("pkg/New.cs", numberedLines("CHANGED"))
+
+	doc := sarifDoc(
+		sarifResult("TVRM0001", "old finding", sarifLoc("pkg/New.cs", 1, 1)),
+		sarifResult("TVRM0001", "new finding", sarifLoc("pkg/New.cs", 20, 20)),
+	)
+	runBothScopes(t, f, doc, func(t *testing.T, res runResult) {
+		t.Helper()
+		if res.exitCode != 2 {
+			t.Fatalf("exit code = %d, want 2\nstdout: %s\nstderr: %s", res.exitCode, res.stdout, res.stderr)
+		}
+		if !strings.Contains(res.stdout, "new finding") || strings.Contains(res.stdout, "old finding") {
+			t.Errorf("stdout = %q, want the finding on the edited line alone", res.stdout)
+		}
+	})
+}
+
+// Gone.cs gives the new file a deleted file to be compared with and rejected.
+func TestNewFileAndCopyWhoseOriginalStaysCountInFull(t *testing.T) {
+	f := newFixture(t)
+	f.write("Original.cs", numberedLines("line20"))
+	f.write("Gone.cs", "nothing\nlike\nthe\nothers\n")
+	f.commitAll("base")
+	f.git("rm", "--quiet", "Gone.cs")
+	f.write("Copy.cs", numberedLines("CHANGED"))
+	f.write("New.cs", "alpha\nbeta\ngamma\ndelta\n")
+
+	doc := sarifDoc(
+		sarifResult("TVRM0001", "in the copy", sarifLoc("Copy.cs", 1, 1)),
+		sarifResult("TVRM0001", "in the new file", sarifLoc("New.cs", 1, 1)),
+	)
+	runBothScopes(t, f, doc, func(t *testing.T, res runResult) {
+		t.Helper()
+		if res.exitCode != 2 {
+			t.Fatalf("exit code = %d, want 2\nstdout: %s\nstderr: %s", res.exitCode, res.stdout, res.stderr)
+		}
+		for _, want := range []string{"in the copy", "in the new file"} {
+			if !strings.Contains(res.stdout, want) {
+				t.Errorf("stdout = %q, want the finding %s", res.stdout, want)
+			}
+		}
+	})
+}
+
 // A staged deletion whose file is still on disk is a hard stop. git reads a
 // path the index no longer holds as untracked, so no index-to-worktree diff
 // names it, and the build just compiled a file the commit removes.

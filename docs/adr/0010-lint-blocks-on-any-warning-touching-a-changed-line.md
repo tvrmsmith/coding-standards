@@ -83,6 +83,10 @@ one changed set, so the drop made for the gate applies here too, and a finding a
 `.go` or `.ts` path does not block. See [issue 144](https://github.com/tvrmsmith/coding-standards/issues/144)
 and [PR 143](https://github.com/tvrmsmith/coding-standards/pull/143).
 
+**Amended 2026-12-31.** The two sets now differ for a file moved and edited, which lint compares with the
+file it came from, as [ADR 0015](0015-a-pure-move-is-dropped-by-counting-digests.md) records; the
+symlink drop still applies to both. See [issue 288](https://github.com/tvrmsmith/coding-standards/issues/288).
+
 An `inSource` suppression is a target repo's own `#pragma warning disable` or `[SuppressMessage]`.
 The section on waivers rejects in-source suppression as this tool's escape hatch, never as a veto
 over what a target repo already decided. The console path this replaced never saw a suppressed

@@ -16,7 +16,7 @@ rest of the file only when you need the reasoning behind the rule or the history
 | [0012](0012-a-coverage-path-resolves-by-the-cobertura-join.md) | coverage paths | `<source>` joined to `filename`. One path that will not resolve is ignored; a report that places nothing refuses the run. |
 | [0013](0013-a-typed-path-resolves-against-the-working-directory.md) | typed paths | `--files` and `--coverage` resolve against the cwd. Only a repo-root prefix `os.SameFile` confirms folds case. |
 | [0014](0014-a-changed-method-is-a-span-holding-a-touched-line.md) | changed method | A changed method is a working-tree span holding a touched line. |
-| [0015](0015-a-pure-move-is-dropped-by-counting-digests.md) | pure moves | Rename detection off. An add whose whitespace-blind digest the deletes account for, counted per digest, drops. A pure move measures nothing. |
+| [0015](0015-a-pure-move-is-dropped-by-counting-digests.md) | pure moves | Rename detection off. An add whose whitespace-blind digest the deletes account for, counted per digest, drops. A pure move measures nothing. Lint alone compares a moved and edited file with the deleted file git pairs it with. |
 | [0016](0016-the-gate-pins-every-git-setting-its-parsers-depend-on.md) | git settings | The gate pins every git setting its parsers depend on. Repo-controlled text is never read as syntax. |
 | [0017](0017-the-diff-scopes-agree-except-at-two-points.md) | diff scopes | The default base walks five refs, then exits 1. `--files` changes every method in a file. `--staged` refuses a file dirty on disk. |
 
